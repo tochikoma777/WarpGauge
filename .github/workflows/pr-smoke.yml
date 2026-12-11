@@ -22,7 +22,8 @@ jobs:
       - name: 文档校验（零依赖）
         run: CI=1 python tests/check_docs.py
 
+      - name: 安装项目与测试依赖（不装 GPU 依赖）
+        run: python -m pip install -q -e '.[dev]'
+
       - name: 单测
-        run: |
-          python -m pip install -q pytest
-          CI=1 python -m pytest tests/ -q
+        run: CI=1 python -m pytest tests/ -q
