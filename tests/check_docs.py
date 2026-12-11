@@ -19,7 +19,7 @@ LOCAL_INPUT_PATHS = [
     "WarpGauge_原始需求.md",
 ]
 
-# 必存在路径（核心文档、命令、CI、工程文件、首卡、启动验收报告）
+# 必存在路径（核心文档、命令、CI、工程文件、启动验收报告）；任务卡会随 /end 归档，不作静态必存在项。
 REQUIRED_PATHS = [
     "docs/参考/原始需求.md",
     "docs/参考/协作规程.md",
@@ -38,7 +38,6 @@ REQUIRED_PATHS = [
     "docs/记录/功能总览.md",
     "docs/记录/验收报告/README.md",
     "docs/记录/验收报告/阶段-1-—-2026-12-11.md",
-    "docs/任务卡/任务卡-阶段0-文档定稿.md",
     "CODEBUDDY.md",
     "README.md",
     "CONTRIBUTING.md",
