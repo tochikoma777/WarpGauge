@@ -1,0 +1,28 @@
+name: pr-smoke
+
+# PR 只跑轻量文档校验与单测；不装重依赖、不调外部 API、不跑 GPU。
+# 项目要求 Python >=3.11,<4；CI 以最低版本 3.11 跑文档校验。
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 文档校验（零依赖）
+        run: CI=1 python tests/check_docs.py
+
+      - name: 单测
+        run: |
+          python -m pip install -q pytest
+          CI=1 python -m pytest tests/ -q

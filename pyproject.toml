@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "warp-gauge"
+version = "0.0.0"
+description = "A Trustworthy LLM Kernel Lab"
+readme = "README.md"
+requires-python = ">=3.11,<4"
+license = { text = "Apache-2.0" }
+authors = [{ name = "WarpGauge contributors" }]
+keywords = ["llm", "kernel", "benchmark", "reproducibility", "cuda", "triton"]
+classifiers = [
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
