@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.2 · **对应 tag**：`—` · **生成日期**：2026-12-11
+> **当前版本**：v0.5 · **对应 tag**：`v0.1.0` · **生成日期**：2026-12-11
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -15,14 +15,21 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 | 恢复状态并开工 | `/start` |
 | 阶段收尾 | `/end` |
 | 安装当前测试依赖 | `python -m pip install -q pytest`（需要 Python `>=3.11,<4`） |
-| 跑全部测试 | `python -m pytest tests/ -q`（当前仅文档校验；功能测试阶段 1 起加入） |
-| 跑单个测试文件 | `python -m pytest tests/test_docs.py -q` |
-| 跑单个测试 | `python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q` |
-| 文档校验（零依赖） | `python tests/check_docs.py` |
+| 跑全部测试（本地完整） | `.venv/bin/python -m pytest tests/ -q`（需两个未入库输入件存在） |
+| 跑全部测试（新鲜 clone / CI） | `CI=1 python -m pytest tests/ -q`（跳过未入库输入件） |
+| 跑单个测试文件 | `.venv/bin/python -m pytest tests/test_docs.py -q` |
+| 跑单个测试 | `.venv/bin/python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q` |
+| 文档校验（零依赖，本地完整） | `python tests/check_docs.py` |
 | 复现 CI 文档校验 | `CI=1 python tests/check_docs.py` |
-| 复现 CI 全部测试 | `CI=1 python -m pytest tests/ -q` |
-| 冒烟 | `python tests/check_docs.py`（启动阶段冒烟 = 文档与骨架齐全） |
-| 平台测量 / 构建 / 诊断 | `—（阶段 1 起提供；当前未实现，不得编造命令）` |
+| GPU 依赖（RTX 5060 / sm_120） | `.venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cu128` |
+| 环境探测 | `.venv/bin/warp-gauge probe` |
+| 单会话真实运行 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs` |
+| 只读 API | `.venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000` |
+| 前端依赖 / 测试 / 构建 | `npm --prefix web ci` / `npm --prefix web test -- --run` / `npm --prefix web run build` |
+| 冒烟 | `.venv/bin/python -m pytest tests/ -q`（门禁 + 记录 + 视图 + API + 前端纯函数） |
+| 平台构建 / lint / 诊断 | `—（构建用 npm；lint 与诊断未实现，不得编造）` |
+
+**`/start` 纪律**：先读 `docs/状态.md` 全文 → `CODEBUDDY.md` → 当前任务卡 §0 点名章节；禁止全量读长文档，经验库只按章节查。卡内阶段与状态不一致、无未完成任务卡、最大卡标「挂起」、或卡内引用缺失 → 停下上报，不自行开工。
 
 ## 1. 这个仓库是什么
 
@@ -32,9 +39,11 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 **三核心契约**：`ImplementationManifest`（内容寻址）· `RunRecord`（不可变真值）· `ViewMetric`（派生只读）。字段见 `docs/设计方案.md` §3。
 
-**当前可执行链路**：`tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py`，后者校验路径、文档头与本地输入件；`.github/workflows/pr-smoke.yml` 以 `CI=1` 复跑同一链路。
+**当前可执行链路**：`warp-gauge run` → 正确性门禁（5 shape × 6 分布 × 支持 dtype）→ `attention_warm_v1` 计时 → append-only RunRecord → ViewMetric → 只读 API / 最小前端；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
 
-当前无 `src/` / `web/`，无平台构建或 lint 命令；上述 L0–L6 与 §4 模块地图是目标设计，不是既有代码。
+**当前阶段**：阶段 1 Attention 最小端到端已收尾，代码 tag `v0.1.0`；阶段 2 任务卡已写，等待负责人 `/start`。尚未做跨会话稳定性验收。
+
+当前已建 `src/warp_gauge/`、`web/`、`recipes/`；`datasets/` 尚无实际用例，未建空壳。无 lint / 诊断命令；构建使用 `npm --prefix web run build`。
 
 **代码级不变量**：
 - 正确性先于性能；未过门禁不得进计时结论表。
@@ -72,14 +81,19 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 - 禁止 `git clean -fd`；删除先列清单等确认。
 - 凭据不入库、不进日志、不进报告。
 
+**协作约定**（非红线）：
+- 一个 commit 一类改动（`feat` / `fix` / `test` / `docs` / `chore` 分开）；按路径显式 `git add`，不用 `git add -A`。
+- 代码、配置、CLI 输出、字段名用英文；说明文档用中文。
+
 ## 4. 模块地图与「改哪跑什么」
 
-> 启动阶段尚未建模块目录；阶段 1 起按 `docs/设计方案.md` §7 建立。下表是**计划映射**，实际测试文件在对应阶段创建。
+> 阶段 1 已按 `docs/设计方案.md` §7 建立模块目录；下表是模块映射，测试文件随功能落地。
 
-文档校验的精确约束：
-- 文档头八要素必须位于文档前 15 行的引用行中。
-- 本地运行检查两个未入库输入件；`CI=1` 模式显式跳过它们。
-- 新增 / 重命名需强制校验的核心文档时，同步更新 `tests/check_docs.py` 的 `REQUIRED_PATHS` / `HEADER_DOCS` 与文档索引。
+文档校验的精确约束（`tests/check_docs.py`）：
+- 文档头八要素必须出现在文档前 15 行的 `> ` 引用行中，取其中的 `**加粗**` 字段（检查时去掉「本文档」前缀）。
+- 必存在路径在 `REQUIRED_PATHS`；需文档头的文档在 `HEADER_DOCS`；八要素文案在 `HEADER_MARKERS`。
+- 本地完整校验检查两个未入库、只读、被忽略的根目录输入件：`从0到1开发流程与规范.md`、`WarpGauge_原始需求.md`（登记于 `LOCAL_INPUT_PATHS`）；`CI=1` 模式显式跳过。二者不得提交、不得改写。
+- 新增 / 重命名需强制校验的核心文档时，同步更新 `REQUIRED_PATHS` / `HEADER_DOCS` 与文档索引。
 
 | 改动模块 | 必须覆盖的测试范围 |
 |---|---|
@@ -127,9 +141,10 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 ## 7. 空态登记
 
-- `—`：代码 tag、本项目实测数据、成本账单（平台尚未开工）。
-- 验收报告：阶段 -1 与阶段 0 报告已归档于 `docs/记录/验收报告/`；阶段 1 及后续验收报告为 `—`。
-- 当前测试：仅文档校验；无功能测试、无 CI 覆盖率。
-- 未获得：目标机 CUDA / 驱动 / PyTorch / Triton / Nsight / Docker 版本；性能计数器权限；第三方固定 commit 与许可原文。
-- 未实现：平台 CLI、API、前端、构建 / 测量 / 诊断链路（阶段 1 起）。
+- `—`：跨会话稳定性结论、成本账单。
+- 代码 tag：`v0.1.0`（阶段 1，代码提交 `d59fc81`）。
+- 验收报告：阶段 -1、阶段 0、阶段 1 报告已归档于 `docs/记录/验收报告/`；阶段 2 报告待后续 `/end`。
+- 当前测试：文档校验 + 契约 / 记录 / 视图 / 门禁 / 测量 / API / 前端纯函数；覆盖率未采集。
+- 未获得：Nsight Systems / Compute 实际输出、计数器权限、FlashAttention commit 与兼容性、容器 digest、跨会话稳定性。
+- 已实现：`warp-gauge probe` / `run` / `serve`、最小前端、RunRecord / ViewMetric 链路。
 - 开发期恢复依据：状态 + 规约 + 命令 + 任务卡；不依赖启动期输入件。

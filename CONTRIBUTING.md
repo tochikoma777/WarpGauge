@@ -1,7 +1,7 @@
 # 贡献指南
 
 > **文件名**：CONTRIBUTING.md（固定，不带版本号）
-> **当前版本**：v0.2 · **对应 tag**：`—` · **生成日期**：2026-12-11
+> **当前版本**：v0.4 · **对应 tag**：`v0.1.0` · **生成日期**：2026-12-11
 > **维护方**：Agent · **上游文档**：执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么参与、提交规范是什么
@@ -9,37 +9,47 @@
 
 ## 环境
 
-- **文档与骨架校验（当前可用）**：Python `>=3.11,<4`；零第三方依赖。
-- **平台开发（阶段 1 起）**：正式测量环境锁 Python 3.11.x、Node.js 20 LTS（前端）、Docker（工具链隔离）；精确版本按设计方案 §8 从实际环境锁定。
-- **GPU / CUDA（待实测）**：本地 RTX 5060 8GB；CUDA Toolkit、PyTorch、Triton、Nsight 的具体版本组合尚未探测，阶段 0–1 用实测回填，不在本文编造版本号。
+- **文档与骨架校验**：Python `>=3.11,<4`；零第三方依赖。
+- **平台开发**：正式测量环境锁 Python 3.11.x、Node.js 20 LTS（前端）、Docker（工具链隔离）。
+- **GPU / CUDA（2026-12-11 实测）**：RTX 5060 Laptop 8GB、驱动 591.86、compute capability 12.0；PyTorch 2.11.0+cu128、Triton 3.6.0；系统 `nvcc` 为 12.4。nsys / ncu 未安装，计数器权限未探测。
 - **凭据**：API token / 云凭据只放仓库外环境文件；不提交、不进日志、不进报告。
 
 ## 运行与测试
 
 ```bash
-# 安装当前测试依赖
-python -m pip install -q pytest
-
 # 文档与骨架完整校验（零依赖；需负责人本地输入件）
 python tests/check_docs.py
 
 # 新鲜 clone / CI 校验（显式跳过未入库输入件）
 CI=1 python tests/check_docs.py
 
-# 全部测试（当前仅文档校验）
-python -m pytest tests/ -q
+# Python 3.11 测量环境
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/python -m pip install pytest httpx
+.venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
+
+# 全部测试
+.venv/bin/python -m pytest tests/ -q
 
 # 单个测试文件
-python -m pytest tests/test_docs.py -q
+.venv/bin/python -m pytest tests/test_docs.py -q
 
 # 单个测试用例
-python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q
+.venv/bin/python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q
 
-# CI 全部测试
-CI=1 python -m pytest tests/ -q
+# 环境探测 / 单会话真实运行 / 只读 API
+.venv/bin/warp-gauge probe
+.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs
+.venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000
+
+# 前端（Node 20）
+npm --prefix web ci
+npm --prefix web test -- --run
+npm --prefix web run build
 ```
 
-> 平台测量 / 构建 / 诊断命令在阶段 1 起提供；在此之前不存在，请不要在 PR 中使用未实现的命令。CI 模式只用于无未入库输入件的环境，不替代负责人本地完整校验。
+> 正确性门禁不可跳过；`run` 只会对通过门禁的候选计时。nsys / ncu 命令尚未可用，不在 PR 中使用未实现的诊断命令。CI 模式只用于无未入库输入件的环境，不替代负责人本地完整校验。
 
 ## 门禁
 
@@ -61,7 +71,7 @@ CI=1 python -m pytest tests/ -q
 
 ## 贡献一个实现 / 功能
 
-目标契约（阶段 1 起实现）：**一个实现 = 一份 `ImplementationManifest` + 一份构建描述 + 一组冒烟输入 + 一个适配器入口**。
+目标契约（阶段 1 已实现最小版本）：**一个实现 = 一份 `ImplementationManifest` + 一份构建描述 + 一组冒烟输入 + 一个适配器入口**。
 
 - Manifest 必填：名称、组件、语言、可见性、许可、dtype / shape / 对齐约束、构建依赖、来源 URL、固定 commit、编译产物标识。
 - 新增组件：枚举值 + 参考实现 + shape/dtype 矩阵 + 冒烟；不改测量与记录契约。
