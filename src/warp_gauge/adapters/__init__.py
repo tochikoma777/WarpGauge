@@ -1,0 +1,106 @@
+"""Local stage-1 adapters and their implementation manifests."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Any, Callable
+
+from .triton_attention import triton_attention
+from ..correctness import reference_attention
+
+TRITON_ADAPTER_VERSION = "triton_attention_fwd@1"
+SDPA_ADAPTER_VERSION = "sdpa_math_wrapper@1"
+
+
+def _repo_commit() -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=Path(__file__).resolve().parents[3],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except Exception:
+        return None
+    commit = result.stdout.strip()
+    return commit if len(commit) == 40 else None
+
+
+def _license() -> dict[str, str]:
+    return {
+        "spdx_id": "Apache-2.0",
+        "text_ref": "LICENSE",
+        "redistribution": "allowed",
+        "result_publication": "allowed",
+    }
+
+
+def manifest(*, name: str, language: str, adapter_version: str) -> dict[str, Any]:
+    return {
+        "schema_version": "implementation_manifest@1",
+        "name": name,
+        "component": "attention",
+        "language": language,
+        "visibility": "private",
+        "license": _license(),
+        "dtype_support": ["fp32", "fp16", "bf16"],
+        "shape_constraints": {"D": [64], "causal": [True, False]},
+        "alignment_constraints": {"head_dim_multiple": 64},
+        "build_mode": "source",
+        "build_dependencies": [
+            {"name": "torch", "version": "2.11.0+cu128", "source": "https://pytorch.org"},
+            {"name": "triton", "version": "3.6.0", "source": "https://triton-lang.org"},
+        ],
+        "source_url": None,
+        "source_commit": _repo_commit(),
+        "build_artifact_id": None,
+        "adapter_version": adapter_version,
+        "extensions": {"local": True},
+    }
+
+
+def sdpa_manifest() -> dict[str, Any]:
+    return manifest(
+        name="torch-sdpa-math",
+        language="python",
+        adapter_version=SDPA_ADAPTER_VERSION,
+    )
+
+
+def triton_manifest() -> dict[str, Any]:
+    return manifest(
+        name="triton-flash-attention",
+        language="triton",
+        adapter_version=TRITON_ADAPTER_VERSION,
+    )
+
+
+def sdpa_invoke(q, k, v, *, causal: bool, scale: float | None = None):
+    return reference_attention(q, k, v, causal=causal, scale=scale)
+
+
+def triton_invoke(q, k, v, *, causal: bool, scale: float | None = None):
+    return triton_attention(q, k, v, causal=causal, scale=scale)
+
+
+ADAPTERS: list[dict[str, Any]] = [
+    {
+        "manifest": sdpa_manifest(),
+        "invoke": sdpa_invoke,
+        "adapter_version": SDPA_ADAPTER_VERSION,
+    },
+    {
+        "manifest": triton_manifest(),
+        "invoke": triton_invoke,
+        "adapter_version": TRITON_ADAPTER_VERSION,
+    },
+]
+
+
+def adapter_invoke(adapter_version: str) -> Callable:
+    for adapter in ADAPTERS:
+        if adapter["adapter_version"] == adapter_version:
+            return adapter["invoke"]
+    raise KeyError(f"unknown adapter version: {adapter_version}")

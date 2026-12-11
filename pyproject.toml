@@ -16,10 +16,19 @@ classifiers = [
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.11",
 ]
-dependencies = []
+dependencies = [
+    "numpy>=1.26",
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "pydantic>=2.6",
+]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "httpx>=0.27"]
+gpu = ["torch>=2.7", "triton>=3.3"]
+
+[project.scripts]
+warp-gauge = "warp_gauge.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
