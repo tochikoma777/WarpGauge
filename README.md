@@ -3,7 +3,7 @@
 **A Trustworthy LLM Kernel Lab** — 面向大模型算子的可信实验台。
 
 > **文件名**：README.md（固定，不带版本号）
-> **当前版本**：v0.1 · **对应 tag**：`—` · **生成日期**：2026-12-11
+> **当前版本**：v0.2 · **对应 tag**：`—` · **生成日期**：2026-12-11
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么安装、怎么跑、怎么贡献
@@ -20,7 +20,7 @@
 
 ## 当前状态
 
-**阶段 0 文档定稿待开始；尚无平台代码。** 本仓库当前可运行的是**文档与骨架校验**，不是算子测量功能。
+**阶段 0 文档定稿已完成并收尾；阶段 1 任务卡待 `/start`，尚无平台代码。** 本仓库当前可运行的是**文档与骨架校验**，不是算子测量功能。
 
 - 实测数据：`—`（未获得；未开工）。
 - 代码 tag：`—`（尚未产生）。
@@ -28,20 +28,21 @@
 
 ## 五分钟上手（当前可运行部分）
 
-需要 Python 3.11+；文档校验零第三方依赖。
+需要 Python `>=3.11,<4`；文档校验零第三方依赖。
 
 ```bash
 # 1. 进入仓库
 cd warp-gauge
 
-# 2. 文档与骨架校验（零依赖）
-python tests/check_docs.py
+# 2. 文档与骨架校验（零依赖；新鲜 clone 使用 CI 模式）
+CI=1 python tests/check_docs.py
 
-# 3. 跑测试（仅文档校验；需要 pytest）
-python -m pytest tests/ -q
+# 3. 安装当前测试依赖并跑测试（仅文档校验）
+python -m pip install -q pytest
+CI=1 python -m pytest tests/ -q
 ```
 
-预期输出：`启动包文档校验：通过`，以及 pytest 全部通过。
+预期输出：`启动包文档校验：通过`，以及 pytest 全部通过。负责人本地完整校验使用不带 `CI=1` 的 `python tests/check_docs.py`，并要求两个未入库输入件存在；CI 模式显式跳过输入件，不替代本地完整校验。
 
 ## 跑真实实验
 
@@ -67,9 +68,12 @@ python -m pytest tests/ -q
 
 | 目的 | 命令 |
 |---|---|
-| 文档校验 | `python tests/check_docs.py` |
+| 文档校验（负责人本地完整） | `python tests/check_docs.py` |
+| 文档校验（新鲜 clone / CI） | `CI=1 python tests/check_docs.py` |
 | 全部测试 | `python -m pytest tests/ -q` |
 | 单测单个文件 | `python -m pytest tests/test_docs.py -q` |
+| 单测单个用例 | `python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q` |
+| CI 全部测试 | `CI=1 python -m pytest tests/ -q` |
 | 阶段开工 | `/start` |
 | 阶段收尾 | `/end` |
 | 平台测量 / 构建 / 诊断 | `—（阶段 1 起提供）` |

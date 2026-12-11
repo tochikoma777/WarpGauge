@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.1 · **对应 tag**：`—` · **生成日期**：2026-12-11
+> **当前版本**：v0.2 · **对应 tag**：`—` · **生成日期**：2026-12-11
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -14,9 +14,13 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 |---|---|
 | 恢复状态并开工 | `/start` |
 | 阶段收尾 | `/end` |
+| 安装当前测试依赖 | `python -m pip install -q pytest`（需要 Python `>=3.11,<4`） |
 | 跑全部测试 | `python -m pytest tests/ -q`（当前仅文档校验；功能测试阶段 1 起加入） |
-| 跑单个测试 | `python -m pytest tests/test_docs.py -q` |
+| 跑单个测试文件 | `python -m pytest tests/test_docs.py -q` |
+| 跑单个测试 | `python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q` |
 | 文档校验（零依赖） | `python tests/check_docs.py` |
+| 复现 CI 文档校验 | `CI=1 python tests/check_docs.py` |
+| 复现 CI 全部测试 | `CI=1 python -m pytest tests/ -q` |
 | 冒烟 | `python tests/check_docs.py`（启动阶段冒烟 = 文档与骨架齐全） |
 | 平台测量 / 构建 / 诊断 | `—（阶段 1 起提供；当前未实现，不得编造命令）` |
 
@@ -27,6 +31,10 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 **架构骨架**：L0 发现与输入 → L1 构建与隔离 → L2 正确性门禁 → L3 测量 → L4 记录与血缘 → L5 诊断与分析 → L6 视图与导出。
 
 **三核心契约**：`ImplementationManifest`（内容寻址）· `RunRecord`（不可变真值）· `ViewMetric`（派生只读）。字段见 `docs/设计方案.md` §3。
+
+**当前可执行链路**：`tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py`，后者校验路径、文档头与本地输入件；`.github/workflows/pr-smoke.yml` 以 `CI=1` 复跑同一链路。
+
+当前无 `src/` / `web/`，无平台构建或 lint 命令；上述 L0–L6 与 §4 模块地图是目标设计，不是既有代码。
 
 **代码级不变量**：
 - 正确性先于性能；未过门禁不得进计时结论表。
@@ -68,9 +76,15 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 > 启动阶段尚未建模块目录；阶段 1 起按 `docs/设计方案.md` §7 建立。下表是**计划映射**，实际测试文件在对应阶段创建。
 
+文档校验的精确约束：
+- 文档头八要素必须位于文档前 15 行的引用行中。
+- 本地运行检查两个未入库输入件；`CI=1` 模式显式跳过它们。
+- 新增 / 重命名需强制校验的核心文档时，同步更新 `tests/check_docs.py` 的 `REQUIRED_PATHS` / `HEADER_DOCS` 与文档索引。
+
 | 改动模块 | 必须覆盖的测试范围 |
 |---|---|
 | `docs/`、`CODEBUDDY.md`、`README.md` 等文档 | `python tests/check_docs.py`（路径齐全 + 文档头八要素） |
+| `src/warp_gauge/discovery/` | 候选来源解析、候选卡状态机、声称值强制「未复现」、闸门状态 |
 | `src/warp_gauge/manifest/` | canonical JSON、哈希稳定性、字段校验、重复 `impl_id` 冲突 |
 | `src/warp_gauge/build/` | 构建描述解析、产物标识、环境指纹、失败保留 |
 | `src/warp_gauge/correctness/` | 容差边界、NaN/Inf、确定性、捷径检测；每个检查点配「故意失败」用例 |
@@ -79,6 +93,7 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 | `src/warp_gauge/views/` | `ViewMetric` 派生确定性、不可用 / 样本不足状态、可比性分组 |
 | `src/warp_gauge/analysis/` | 诊断窗口过滤、剖析不入验收表、规则命中 |
 | `src/warp_gauge/api/` | API 契约、错误语义、只读派生 |
+| `src/warp_gauge/cli/` | 命令解析、退出码、真实运行证据输出、不得伪造未执行结果 |
 | `web/` | 图表问句绑定、水印、失败点可见、导出、响应式 / 暗色 |
 | `src/warp_gauge/adapters/` | 新实现接入冒烟：Manifest + 构建描述 + 冒烟输入，不改核心代码 |
 
@@ -86,12 +101,15 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 `/end` 流程（详见 `.codebuddy/commands/end.md` 与 `docs/执行手册.md` §6）：
 
-1. 前置校验：卡存在、DoD 逐条判定、无未上报冲突、工作区无未提交代码。
+1. 前置校验：卡存在、DoD 已判定、无未上报冲突；除本阶段待收尾改动外无其他未提交内容。
 2. 最后一遍实测：原样执行卡内测试与冒烟；任一失败停下。
-3. 代码里程碑：全绿后打 annotated tag；tag 指向本阶段代码提交。
-4. 刷新文档：状态、维护日志、CODEBUDDY 版本与空态、README / CONTRIBUTING 命令、CHANGELOG。
-5. 写下一阶段任务卡；已完成卡 `git mv` 到 `tmp/`。
-6. 自检 + 八段验收报告；会话输出与归档文件同文；**停下**，不执行 `/clear` `/init` `/start`。
+3. 提交：按一类一提交显式暂存本阶段剩余改动；代码与测试先于收尾文档提交，不 amend、不跳过 hooks。
+4. 里程碑与 tag：仅代码里程碑在最后一个代码提交上打 annotated tag；纯文档阶段不打 tag；tag 不指向收尾文档提交。
+5. 刷新文档：状态、维护日志、CODEBUDDY 版本与空态、README / CONTRIBUTING 命令、CHANGELOG。
+6. 写下一阶段任务卡并归档旧卡：`tmp/` 被忽略，移动后显式暂存原路径删除；禁止 `git clean -fd`。
+7. 自检 + 八段验收报告，随收尾文档同一次提交；提交后 `git status` 干净。
+8. 推送：当前分支有 upstream 时执行 `git push --follow-tags`，禁止 force push；无 remote / upstream 时报告「未推送 + 原因」。
+9. 输出收尾清单并**停下**，不执行 `/clear` `/init` `/start`。
 
 ## 6. 文档体系
 
@@ -109,7 +127,8 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 ## 7. 空态登记
 
-- `—`：代码 tag、本项目实测数据、验收报告、成本账单（项目尚未开工）。
+- `—`：代码 tag、本项目实测数据、成本账单（平台尚未开工）。
+- 验收报告：阶段 -1 与阶段 0 报告已归档于 `docs/记录/验收报告/`；阶段 1 及后续验收报告为 `—`。
 - 当前测试：仅文档校验；无功能测试、无 CI 覆盖率。
 - 未获得：目标机 CUDA / 驱动 / PyTorch / Triton / Nsight / Docker 版本；性能计数器权限；第三方固定 commit 与许可原文。
 - 未实现：平台 CLI、API、前端、构建 / 测量 / 诊断链路（阶段 1 起）。

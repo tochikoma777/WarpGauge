@@ -1,7 +1,7 @@
 # 贡献指南
 
 > **文件名**：CONTRIBUTING.md（固定，不带版本号）
-> **当前版本**：v0.1 · **对应 tag**：`—` · **生成日期**：2026-12-11
+> **当前版本**：v0.2 · **对应 tag**：`—` · **生成日期**：2026-12-11
 > **维护方**：Agent · **上游文档**：执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么参与、提交规范是什么
@@ -9,25 +9,37 @@
 
 ## 环境
 
-- **文档与骨架校验（当前可用）**：Python 3.11+；零第三方依赖。
-- **平台开发（阶段 1 起）**：Python 3.11+、Node.js 20 LTS（前端）、Docker（工具链隔离）。
+- **文档与骨架校验（当前可用）**：Python `>=3.11,<4`；零第三方依赖。
+- **平台开发（阶段 1 起）**：正式测量环境锁 Python 3.11.x、Node.js 20 LTS（前端）、Docker（工具链隔离）；精确版本按设计方案 §8 从实际环境锁定。
 - **GPU / CUDA（待实测）**：本地 RTX 5060 8GB；CUDA Toolkit、PyTorch、Triton、Nsight 的具体版本组合尚未探测，阶段 0–1 用实测回填，不在本文编造版本号。
 - **凭据**：API token / 云凭据只放仓库外环境文件；不提交、不进日志、不进报告。
 
 ## 运行与测试
 
 ```bash
-# 文档与骨架校验（零依赖）
+# 安装当前测试依赖
+python -m pip install -q pytest
+
+# 文档与骨架完整校验（零依赖；需负责人本地输入件）
 python tests/check_docs.py
 
-# 全部测试（当前仅文档校验；需要 pytest）
+# 新鲜 clone / CI 校验（显式跳过未入库输入件）
+CI=1 python tests/check_docs.py
+
+# 全部测试（当前仅文档校验）
 python -m pytest tests/ -q
 
 # 单个测试文件
 python -m pytest tests/test_docs.py -q
+
+# 单个测试用例
+python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q
+
+# CI 全部测试
+CI=1 python -m pytest tests/ -q
 ```
 
-> 平台测量 / 构建 / 诊断命令在阶段 1 起提供；在此之前不存在，请不要在 PR 中使用未实现的命令。
+> 平台测量 / 构建 / 诊断命令在阶段 1 起提供；在此之前不存在，请不要在 PR 中使用未实现的命令。CI 模式只用于无未入库输入件的环境，不替代负责人本地完整校验。
 
 ## 门禁
 
