@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from .charts import build_charts
 from .records import RecordStore
 from .views import derive_latency_metric, validate_view_metric
 
@@ -59,16 +60,22 @@ def create_app(data_dir: Path | str) -> FastAPI:
                 items.append(json.loads(line))
         return items
 
+    def environment_payload() -> dict[str, Any] | None:
+        path = root / "environment.json"
+        if not path.exists():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
     @app.get("/environment")
     def environment() -> dict[str, Any]:
-        path = root / "environment.json"
-        if not path.exists():
+        payload = environment_payload()
+        if payload is None:
             raise HTTPException(status_code=404, detail="environment not recorded")
-        return json.loads(path.read_text(encoding="utf-8"))
+        return payload
 
     @app.get("/runs")
     def list_runs(include_private: bool = Query(False)) -> dict[str, Any]:
@@ -103,6 +110,24 @@ def create_app(data_dir: Path | str) -> FastAPI:
             validate_view_metric(view)
             views.append(view)
         return {"count": len(views), "views": views}
+
+    @app.get("/charts")
+    def list_charts(include_private: bool = Query(False)) -> dict[str, Any]:
+        records = [r for r in store.all() if _visible(r, include_private)]
+        charts = build_charts(
+            records, environment_payload(), include_private=include_private
+        )
+        return {"count": len(charts), "charts": charts}
+
+    @app.get("/charts/{chart_id}")
+    def get_chart(chart_id: str, include_private: bool = Query(False)) -> dict[str, Any]:
+        records = [r for r in store.all() if _visible(r, include_private)]
+        for chart in build_charts(
+            records, environment_payload(), include_private=include_private
+        ):
+            if chart["chart_id"] == chart_id:
+                return chart
+        raise HTTPException(status_code=404, detail="chart not found")
 
     @app.get("/manifests")
     def list_manifests(include_private: bool = Query(False)) -> dict[str, Any]:

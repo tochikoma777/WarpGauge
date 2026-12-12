@@ -1,0 +1,192 @@
+export type Visibility = "public" | "private" | "closed";
+
+export type ChartStatus = "available" | "not_available" | "insufficient";
+
+export type Metric = {
+  name: string;
+  unit: string;
+  direction: string;
+};
+
+export type Watermark = {
+  environment: string;
+  env_id: string | null;
+  protocol_ids: string[];
+  dtypes: string[];
+  shape_ids: string[];
+  session_count: number;
+  date_count: number;
+  visibility: string;
+};
+
+export type FailurePoint = {
+  run_id: string;
+  record_hash: string;
+  impl_id: string;
+  adapter_version: string | null;
+  status: string;
+  error_summary: { stage: string; code: string; message: string } | null;
+  visibility: Visibility;
+};
+
+export type ChartSpec<D = Record<string, unknown>> = {
+  schema_version: string;
+  chart_id: string;
+  chart_type: string;
+  question: string;
+  title: string;
+  component: string;
+  metric: Metric | null;
+  status: ChartStatus;
+  reason: string | null;
+  watermark: Watermark;
+  data: D;
+  failure_points: FailurePoint[];
+  source_record_hashes: string[];
+};
+
+export type FailureRate = { total: number; failed: number; rate: number };
+
+export type ParetoPoint = {
+  impl_id: string;
+  adapter_version: string | null;
+  visibility: Visibility;
+  median_ms: number | null;
+  correctness: string;
+  status: ChartStatus;
+  reason: string | null;
+  sample_count: number;
+  round_count: number;
+  failure_rate: FailureRate;
+  source_record_hashes: string[];
+};
+
+export type ParetoData = {
+  dtype: string;
+  points: ParetoPoint[];
+  failure_rates: Record<string, FailureRate>;
+};
+
+export type ComparisonSeries = {
+  impl_id: string;
+  adapter_version: string | null;
+  visibility: Visibility;
+  median_ms: number | null;
+  dispersion: { iqr: number; mad: number; std: number } | null;
+  confidence_interval: { lower: number; upper: number } | null;
+  round_count: number;
+  sample_count: number;
+  status: ChartStatus;
+  reason: string | null;
+  source_record_hashes: string[];
+};
+
+export type ComparisonData = { dtype: string; series: ComparisonSeries[] };
+
+export type HeatmapCell = {
+  shape_id: string;
+  dtype: string;
+  median_ms: number | null;
+  status: string;
+  reason: string | null;
+  impl_ids: string[];
+  sample_count: number;
+  source_record_hashes: string[];
+  visibility?: Visibility;
+};
+
+export type HeatmapData = {
+  shape_ids: string[];
+  dtypes: string[];
+  cells: HeatmapCell[];
+};
+
+export type LineageEntry = {
+  run_id: string;
+  record_hash: string;
+  impl_id: string;
+  adapter_version: string | null;
+  status: string;
+  started_at: string | null;
+  dtype: string;
+  shape_id: string;
+  visibility: Visibility;
+  source_commit: string | null;
+  build_artifact_id: string | null;
+  env_fingerprint_id: string;
+  code_version: string;
+  view_id: string;
+  view_source_record_hashes: string[];
+  error_summary: { stage: string; code: string; message: string } | null;
+};
+
+export type LineageData = { entries: LineageEntry[] };
+
+export type SessionMedian = { session: string; date: string; median_ms: number };
+
+export type StabilityMetric = {
+  schema_version: string;
+  status: "available" | "insufficient";
+  reason: string | null;
+  session_count: number;
+  date_count: number;
+  dates: string[];
+  sessions: string[];
+  impls: string[];
+  rank_reversal_rate: number | null;
+  spearman: number | null;
+  kendall: number | null;
+  dispersion: Record<string, { iqr: number; mad: number; std: number }> | null;
+  confidence_interval: Record<
+    string,
+    { level: number; lower: number; upper: number; method: string }
+  > | null;
+  session_medians: Record<string, SessionMedian[]>;
+  source_record_hashes: string[];
+};
+
+export type StabilityData = {
+  dtype: string;
+  stability: StabilityMetric;
+  visibility: Record<string, Visibility>;
+};
+
+export type RooflineData = {
+  peak_bandwidth: number | null;
+  achieved_bandwidth: number | null;
+  sol_percent: number | null;
+};
+
+export type Run = {
+  run_id: string;
+  record_hash: string;
+  impl_id: string;
+  adapter_version: string;
+  status: string;
+  started_at: string;
+  dtype: string | null;
+  shape_id: string | null;
+  component: string | null;
+  visibility: string;
+};
+
+export type ViewMetric = {
+  view_id: string;
+  value: number | null;
+  status: string;
+  reason: string | null;
+  round_count: number;
+  sample_count: number;
+  dispersion: { iqr: number; mad: number; std: number } | null;
+  confidence_interval: { lower: number; upper: number } | null;
+  source_record_hashes: string[];
+  extensions: { impl_id: string };
+};
+
+export type Environment = {
+  gpu: string | null;
+  driver: string | null;
+  pytorch: string | null;
+  triton: string | null;
+  sm: string | null;
+};
