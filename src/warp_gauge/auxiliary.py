@@ -46,6 +46,28 @@ def _hash(value: Any, field: str) -> None:
         _fail(field, "expected 64 lowercase hex characters")
 
 
+def _finite(value: Any, field: str) -> None:
+    if isinstance(value, float) and (value != value or value in (float("inf"), float("-inf"))):
+        _fail(field, "expected finite JSON value")
+    if isinstance(value, dict):
+        for key, child in value.items():
+            _finite(child, f"{field}.{key}")
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            _finite(child, f"{field}[{index}]")
+
+
+def _string_list(value: Any, field: str, *, allow_empty: bool = False) -> None:
+    if not isinstance(value, list):
+        _fail(field, "expected array")
+    if not value and not allow_empty:
+        _fail(field, "expected non-empty array")
+    for index, item in enumerate(value):
+        _string(item, f"{field}[{index}]")
+    if len(value) != len(set(value)):
+        _fail(field, "elements must be unique")
+
+
 def _content_id(payload: dict[str, Any], id_field: str) -> str:
     return content_id({key: value for key, value in payload.items() if key != id_field})
 
@@ -120,6 +142,8 @@ DIAGNOSTIC_FIELDS = {
     "rule_hits",
     "attribution",
     "replay_flags",
+    "status",
+    "reason",
     "version",
 }
 
@@ -136,17 +160,31 @@ def validate_diagnostic_report(payload: dict[str, Any]) -> dict[str, Any]:
         _fail("metrics", "expected object")
     if not isinstance(payload["rule_hits"], list):
         _fail("rule_hits", "expected array")
+    for index, hit in enumerate(payload["rule_hits"]):
+        validate_rule_hit(hit)
     if not isinstance(payload["attribution"], dict):
         _fail("attribution", "expected object")
+    _string(payload["attribution"].get("summary"), "attribution.summary")
+    if "rule_ids" in payload["attribution"]:
+        _string_list(payload["attribution"]["rule_ids"], "attribution.rule_ids", allow_empty=True)
     if not isinstance(payload["replay_flags"], dict):
         _fail("replay_flags", "expected object")
+    if payload["status"] not in {"available", "not_available"}:
+        _fail("status", "expected available / not_available")
+    if payload["status"] == "available":
+        if payload["reason"] is not None:
+            _fail("reason", "available reports must have null reason")
+    else:
+        _string(payload["reason"], "reason")
     _string(payload["version"], "version")
+    for field in ("window_filter", "metrics", "attribution", "replay_flags"):
+        _finite(payload[field], field)
     if payload["diag_id"] != _content_id(payload, "diag_id"):
         raise ContractError("hash_mismatch", "diag_id", "does not match content")
     return payload
 
 
-RULE_FIELDS = {"rule_id", "rule_version", "status", "evidence_refs"}
+RULE_FIELDS = {"rule_id", "rule_version", "status", "evidence_refs", "message"}
 
 
 def validate_rule_hit(payload: dict[str, Any]) -> dict[str, Any]:
@@ -156,8 +194,12 @@ def validate_rule_hit(payload: dict[str, Any]) -> dict[str, Any]:
     _string(payload["rule_version"], "rule_version")
     if payload["status"] not in {"matched", "not_matched", "not_evaluated"}:
         _fail("status", "expected matched / not_matched / not_evaluated")
-    if not isinstance(payload["evidence_refs"], list):
-        _fail("evidence_refs", "expected array")
+    _string_list(
+        payload["evidence_refs"],
+        "evidence_refs",
+        allow_empty=payload["status"] == "not_evaluated",
+    )
+    _string(payload["message"], "message")
     return payload
 
 

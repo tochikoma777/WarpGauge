@@ -10,12 +10,19 @@ from pathlib import Path
 from typing import Any
 
 from .adapters import ADAPTERS, adapter_invoke
-from .canonical import canonical_json
+from .canonical import canonical_json, content_id
 from .correctness import (
     SHAPES,
     evaluate_dtype,
     shape_matrix_id,
     validate_report,
+)
+from .diagnosis import (
+    DiagnosticStore,
+    build_report,
+    capture_timeline,
+    probe_tool,
+    run_class_for,
 )
 from .environment import probe_environment
 from .manifest import implementation_id
@@ -238,6 +245,287 @@ def command_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_diagnose(args: argparse.Namespace) -> int:
+    recipe = _load_recipe(Path(args.recipe))
+    shape = _shape(recipe["shape_id"])
+    dtype = recipe["dtype"]
+    seed = int(recipe.get("seed", 0))
+    distribution = recipe.get("distribution", "normal")
+
+    data_dir = Path(args.data)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    records = RecordStore(data_dir)
+    diagnostics = DiagnosticStore(data_dir)
+    artifacts = ArtifactStore(data_dir)
+
+    parent = records.get(args.parent_run)
+    if parent is None:
+        raise SystemExit(f"parent run not found: {args.parent_run}")
+    if parent["run_class"] != "timing":
+        raise SystemExit("diagnose requires a timing parent run")
+    if parent["status"] != "succeeded":
+        raise SystemExit("diagnose requires a succeeded parent run")
+    extensions = parent.get("extensions", {})
+    if extensions.get("dtype") != dtype:
+        raise SystemExit("recipe dtype does not match the parent run")
+    if extensions.get("shape_id") != shape["shape_id"]:
+        raise SystemExit("recipe shape_id does not match the parent run")
+    parent_distribution = extensions.get("distribution")
+    if parent_distribution and parent_distribution != distribution:
+        raise SystemExit("recipe distribution does not match the parent run")
+
+    adapter = next(
+        (
+            item
+            for item in ADAPTERS
+            if item["adapter_version"] == parent["adapter_version"]
+        ),
+        None,
+    )
+    if adapter is None:
+        raise SystemExit(f"adapter not available: {parent['adapter_version']}")
+
+    environment = probe_environment()
+    run_id = uuid7()
+    started_at = now_rfc3339()
+    env_ref = _write_artifact(
+        artifacts, f"runs/{run_id}/environment.json", environment
+    )
+    manifest_ref = _write_artifact(
+        artifacts, f"runs/{run_id}/manifest.json", adapter["manifest"]
+    )
+    lineage = {
+        "source_commit": adapter["manifest"].get("source_commit"),
+        "build_artifact_id": adapter["manifest"].get("build_artifact_id"),
+        "reference_id": parent["lineage"].get("reference_id"),
+        "correctness_report_id": parent["lineage"].get("correctness_report_id"),
+        "parent_record_hashes": [parent["record_hash"]],
+    }
+    common = {
+        "impl_id": parent["impl_id"],
+        "protocol_id": parent["protocol_id"],
+        "shape_matrix_id": parent["shape_matrix_id"],
+        "env_fingerprint_id": environment["env_id"],
+        "code_version": _git_commit(),
+        "seed": seed,
+        "adapter_version": adapter["adapter_version"],
+        "lineage": lineage,
+    }
+
+    if args.tool in {"nsys", "ncu"}:
+        version, reason = probe_tool(args.tool)
+        available = reason is None
+        if available:
+            reason = (
+                f"{args.tool} is present ({version}) but automated {args.tool} "
+                "parsing is not implemented in stage 3"
+            )
+        metrics: dict[str, Any] = {"tool_available": available}
+        if args.tool == "ncu":
+            metrics["counter_permissions"] = "unknown" if available else "not_available"
+            reason = f"{reason}; counter permissions not probed"
+        report = build_report(
+            run_id=run_id,
+            tool=args.tool,
+            version=version or "not_installed",
+            window_filter={"kind": "not_run", "reason": reason},
+            metrics=metrics,
+            status="not_available",
+            reason=reason,
+        )
+        report_ref = _write_artifact(
+            artifacts, f"runs/{run_id}/diagnostic_report.json", report
+        )
+        record = new_record(
+            run_class=run_class_for(args.tool),
+            config_hash=content_id(
+                {
+                    "tool": args.tool,
+                    "parent_record_hash": parent["record_hash"],
+                    "shape": shape,
+                    "dtype": dtype,
+                    "seed": seed,
+                    "distribution": distribution,
+                }
+            ),
+            status="skipped",
+            input_trace_hash=parent["input_trace_hash"],
+            raw_artifacts=[env_ref, manifest_ref, report_ref],
+            samples=[],
+            error_summary={
+                "stage": "diagnose",
+                "code": "diagnostic_not_implemented"
+                if available
+                else "tool_not_available",
+                "message": reason,
+            },
+            extensions={
+                "visibility": adapter["manifest"]["visibility"],
+                "component": "attention",
+                "dtype": dtype,
+                "shape_id": shape["shape_id"],
+                "distribution": distribution,
+                "tool": args.tool,
+                "parent_run_id": parent["run_id"],
+            },
+            run_id=run_id,
+            started_at=started_at,
+            finished_at=now_rfc3339(),
+            **common,
+        )
+        records.append(record)
+        diagnostics.append(report)
+        print(
+            json.dumps(
+                {
+                    "diagnosis": {
+                        "run_id": run_id,
+                        "diag_id": report["diag_id"],
+                        "tool": args.tool,
+                        "status": report["status"],
+                        "reason": report["reason"],
+                        "rule_hits": report["rule_hits"],
+                    },
+                    "path": str(data_dir / "diagnostics.jsonl"),
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return 0
+
+    try:
+        capture = capture_timeline(
+            adapter["invoke"],
+            shape=shape,
+            dtype=dtype,
+            seed=seed,
+            distribution=distribution,
+            iterations=args.iterations,
+            warmup=args.warmup,
+        )
+    except Exception as exc:
+        record = new_record(
+            run_class="timeline",
+            config_hash=content_id(
+                {
+                    "tool": args.tool,
+                    "parent_record_hash": parent["record_hash"],
+                    "iterations": args.iterations,
+                    "warmup": args.warmup,
+                    "shape": shape,
+                    "dtype": dtype,
+                    "seed": seed,
+                    "distribution": distribution,
+                }
+            ),
+            status="failed",
+            input_trace_hash=parent["input_trace_hash"],
+            raw_artifacts=[env_ref, manifest_ref],
+            samples=[],
+            error_summary={
+                "stage": "diagnose",
+                "code": "timeline_failed",
+                "message": str(exc),
+            },
+            extensions={
+                "visibility": adapter["manifest"]["visibility"],
+                "component": "attention",
+                "dtype": dtype,
+                "shape_id": shape["shape_id"],
+                "distribution": distribution,
+                "tool": args.tool,
+                "parent_run_id": parent["run_id"],
+            },
+            run_id=run_id,
+            started_at=started_at,
+            finished_at=now_rfc3339(),
+            **common,
+        )
+        records.append(record)
+        print(
+            json.dumps(
+                {
+                    "diagnosis": {"run_id": run_id, "status": "failed", "reason": str(exc)},
+                    "path": str(data_dir / "records.jsonl"),
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            file=sys.stderr,
+        )
+        return 2
+
+    report = build_report(
+        run_id=run_id,
+        tool=capture["tool"],
+        version=capture["version"],
+        window_filter=capture["timeline"]["window_filter"],
+        metrics=capture["metrics"],
+        status="available",
+        reason=None,
+    )
+    timeline_ref = _write_artifact(
+        artifacts, f"runs/{run_id}/timeline.json", capture["timeline"]
+    )
+    report_ref = _write_artifact(
+        artifacts, f"runs/{run_id}/diagnostic_report.json", report
+    )
+    record = new_record(
+        run_class=run_class_for(capture["tool"]),
+        config_hash=content_id(
+            {
+                "tool": capture["tool"],
+                "parent_record_hash": parent["record_hash"],
+                "iterations": args.iterations,
+                "warmup": args.warmup,
+                "shape": shape,
+                "dtype": dtype,
+                "seed": seed,
+                "distribution": distribution,
+            }
+        ),
+        status="succeeded",
+        input_trace_hash=capture["input_trace_hash"],
+        raw_artifacts=[env_ref, manifest_ref, timeline_ref, report_ref],
+        samples=capture["samples"],
+        error_summary=None,
+        extensions={
+            "visibility": adapter["manifest"]["visibility"],
+            "component": "attention",
+            "dtype": dtype,
+            "shape_id": shape["shape_id"],
+            "distribution": distribution,
+            "tool": capture["tool"],
+            "parent_run_id": parent["run_id"],
+        },
+        run_id=run_id,
+        started_at=started_at,
+        finished_at=now_rfc3339(),
+        **common,
+    )
+    records.append(record)
+    diagnostics.append(report)
+    print(
+        json.dumps(
+            {
+                "diagnosis": {
+                    "run_id": run_id,
+                    "diag_id": report["diag_id"],
+                    "tool": report["tool"],
+                    "status": report["status"],
+                    "metrics": report["metrics"],
+                    "rule_hits": report["rule_hits"],
+                },
+                "path": str(data_dir / "diagnostics.jsonl"),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def command_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -265,6 +553,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="rejected: the correctness gate cannot be skipped",
     )
     run.set_defaults(func=command_run)
+
+    diagnose = sub.add_parser(
+        "diagnose", help="record a timeline / profiling diagnostic run"
+    )
+    diagnose.add_argument("--recipe", required=True)
+    diagnose.add_argument("--data", default=str(DEFAULT_DATA))
+    diagnose.add_argument("--parent-run", required=True)
+    diagnose.add_argument(
+        "--tool",
+        choices=["cuda_events", "nsys", "ncu"],
+        default="cuda_events",
+    )
+    diagnose.add_argument("--iterations", type=int, default=100)
+    diagnose.add_argument("--warmup", type=int, default=25)
+    diagnose.set_defaults(func=command_diagnose)
 
     serve = sub.add_parser("serve", help="serve the read-only API")
     serve.add_argument("--data", default=str(DEFAULT_DATA))

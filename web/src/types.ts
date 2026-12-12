@@ -162,12 +162,46 @@ export type Run = {
   record_hash: string;
   impl_id: string;
   adapter_version: string;
+  run_class: string;
   status: string;
   started_at: string;
   dtype: string | null;
   shape_id: string | null;
   component: string | null;
+  tool?: string | null;
+  parent_run_id?: string | null;
+  error_summary?: { stage: string; code: string; message: string } | null;
   visibility: string;
+};
+
+export type RuleHit = {
+  rule_id: string;
+  rule_version: string;
+  status: "matched" | "not_matched" | "not_evaluated";
+  evidence_refs: string[];
+  message: string;
+};
+
+export type Diagnosis = {
+  diag_id: string;
+  run_id: string;
+  tool: string;
+  version: string;
+  window_filter: Record<string, unknown>;
+  metrics: Record<string, number | boolean | string | null>;
+  rule_hits: RuleHit[];
+  attribution: { summary: string; rule_ids?: string[] };
+  replay_flags: Record<string, unknown>;
+  status: "available" | "not_available";
+  reason: string | null;
+  impl_id: string;
+  adapter_version: string;
+  run_class: string;
+  run_status: string;
+  visibility: string;
+  started_at: string;
+  record_hash: string;
+  parent_run_id: string | null;
 };
 
 export type ViewMetric = {

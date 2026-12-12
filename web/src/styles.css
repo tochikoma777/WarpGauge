@@ -384,6 +384,69 @@ th {
   color: var(--muted);
 }
 
+.diagnosis {
+  margin-top: 2rem;
+}
+
+.diagnosis-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.diagnosis-entry {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+}
+
+.diagnosis-entry.not_available {
+  border-style: dashed;
+}
+
+.rule-hits {
+  list-style: none;
+  padding: 0;
+  margin: 0.6rem 0 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.rule-hit {
+  border-left: 3px solid var(--border);
+  background: var(--surface-2);
+  padding: 0.35rem 0.6rem;
+}
+
+.rule-hit.matched {
+  border-left-color: var(--bad);
+}
+
+.rule-hit.not_matched {
+  border-left-color: var(--good);
+}
+
+.rule-hit.not_evaluated {
+  border-left-color: var(--muted);
+}
+
+.link-button {
+  background: none;
+  border: none;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  padding: 0 0.4rem;
+  text-decoration: underline;
+}
+
+.lineage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+
 ul {
   padding-left: 1.1rem;
   font-size: 0.84rem;

@@ -452,7 +452,13 @@ export function HeatmapChart({ chart }: { chart: ChartSpec<HeatmapData> }) {
   );
 }
 
-export function LineageChart({ chart }: { chart: ChartSpec<LineageData> }) {
+export function LineageChart({
+  chart,
+  onSelectRun,
+}: {
+  chart: ChartSpec<LineageData>;
+  onSelectRun?: (runId: string) => void;
+}) {
   const svgRef = useRef<SVGSVGElement>(null);
   const entries = chart.data.entries;
   const rowHeight = 52;
@@ -502,6 +508,21 @@ export function LineageChart({ chart }: { chart: ChartSpec<LineageData> }) {
           </text>
         ) : null}
       </svg>
+      {onSelectRun && entries.length > 0 ? (
+        <div className="lineage-actions">
+          {entries.map((entry) => (
+            <button
+              key={`diagnosis-${entry.run_id}`}
+              type="button"
+              className="link-button"
+              data-testid={`lineage-diagnosis-${entry.run_id}`}
+              onClick={() => onSelectRun(entry.run_id)}
+            >
+              诊断 run {shortHash(entry.run_id)}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <p className="note">
         每个点可回到 run_id / record_hash；view 由来源记录派生，原始记录不可改写。
       </p>
@@ -674,7 +695,13 @@ export function RooflineChart({ chart }: { chart: ChartSpec<RooflineData> }) {
   );
 }
 
-export function ChartRenderer({ chart }: { chart: ChartSpec<unknown> }) {
+export function ChartRenderer({
+  chart,
+  onSelectRun,
+}: {
+  chart: ChartSpec<unknown>;
+  onSelectRun?: (runId: string) => void;
+}) {
   switch (chart.chart_type) {
     case "pareto":
       return <ParetoChart chart={chart as ChartSpec<ParetoData>} />;
@@ -683,7 +710,12 @@ export function ChartRenderer({ chart }: { chart: ChartSpec<unknown> }) {
     case "heatmap":
       return <HeatmapChart chart={chart as ChartSpec<HeatmapData>} />;
     case "lineage":
-      return <LineageChart chart={chart as ChartSpec<LineageData>} />;
+      return (
+        <LineageChart
+          chart={chart as ChartSpec<LineageData>}
+          onSelectRun={onSelectRun}
+        />
+      );
     case "stability":
       return <StabilityChart chart={chart as ChartSpec<StabilityData>} />;
     case "roofline":

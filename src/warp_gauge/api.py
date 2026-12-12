@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from .charts import build_charts
+from .diagnosis import DiagnosticStore
 from .records import RecordStore
 from .views import derive_latency_metric, validate_view_metric
 
@@ -34,6 +35,9 @@ def _summary(record: dict[str, Any]) -> dict[str, Any]:
         "dtype": record.get("extensions", {}).get("dtype"),
         "shape_id": record.get("extensions", {}).get("shape_id"),
         "component": record.get("extensions", {}).get("component"),
+        "tool": record.get("extensions", {}).get("tool"),
+        "parent_run_id": record.get("extensions", {}).get("parent_run_id"),
+        "error_summary": record.get("error_summary"),
         "visibility": _visibility(record),
     }
 
@@ -41,6 +45,7 @@ def _summary(record: dict[str, Any]) -> dict[str, Any]:
 def create_app(data_dir: Path | str) -> FastAPI:
     root = Path(data_dir)
     store = RecordStore(root)
+    diagnostics = DiagnosticStore(root)
     manifests_path = root / "manifests.jsonl"
 
     app = FastAPI(title="WarpGauge", version="0.1.0")
@@ -65,6 +70,45 @@ def create_app(data_dir: Path | str) -> FastAPI:
         if not path.exists():
             return None
         return json.loads(path.read_text(encoding="utf-8"))
+
+    def diagnosis_entry(report: dict[str, Any], include_private: bool) -> dict[str, Any] | None:
+        record = store.get(report["run_id"])
+        if record is None or not _visible(record, include_private):
+            return None
+        return {
+            **report,
+            "impl_id": record["impl_id"],
+            "adapter_version": record["adapter_version"],
+            "run_class": record["run_class"],
+            "run_status": record["status"],
+            "visibility": _visibility(record),
+            "started_at": record["started_at"],
+            "record_hash": record["record_hash"],
+            "parent_run_id": record.get("extensions", {}).get("parent_run_id"),
+        }
+
+    def diagnosis_entries(
+        include_private: bool,
+        *,
+        run_id: str | None = None,
+        impl_id: str | None = None,
+        rule_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        entries: list[dict[str, Any]] = []
+        for report in diagnostics.all():
+            entry = diagnosis_entry(report, include_private)
+            if entry is None:
+                continue
+            if run_id is not None and entry["run_id"] != run_id:
+                continue
+            if impl_id is not None and entry["impl_id"] != impl_id:
+                continue
+            if rule_id is not None and not any(
+                hit["rule_id"] == rule_id for hit in entry["rule_hits"]
+            ):
+                continue
+            entries.append(entry)
+        return entries
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -128,6 +172,30 @@ def create_app(data_dir: Path | str) -> FastAPI:
             if chart["chart_id"] == chart_id:
                 return chart
         raise HTTPException(status_code=404, detail="chart not found")
+
+    @app.get("/diagnosis")
+    def list_diagnosis(
+        include_private: bool = Query(False),
+        run_id: str | None = Query(None),
+        impl_id: str | None = Query(None),
+        rule_id: str | None = Query(None),
+    ) -> dict[str, Any]:
+        entries = diagnosis_entries(
+            include_private, run_id=run_id, impl_id=impl_id, rule_id=rule_id
+        )
+        return {"count": len(entries), "diagnoses": entries}
+
+    @app.get("/diagnosis/{diag_id}")
+    def get_diagnosis(
+        diag_id: str, include_private: bool = Query(False)
+    ) -> dict[str, Any]:
+        report = diagnostics.get(diag_id)
+        if report is None:
+            raise HTTPException(status_code=404, detail="diagnosis not found")
+        entry = diagnosis_entry(report, include_private)
+        if entry is None:
+            raise HTTPException(status_code=404, detail="diagnosis not found")
+        return entry
 
     @app.get("/manifests")
     def list_manifests(include_private: bool = Query(False)) -> dict[str, Any]:

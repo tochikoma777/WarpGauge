@@ -4,6 +4,7 @@ import { ChartRenderer } from "./charts";
 import { formatCi, formatMs, formatWatermark, shortHash } from "./format";
 import type {
   ChartSpec,
+  Diagnosis,
   Environment,
   Run,
   ViewMetric,
@@ -19,11 +20,20 @@ async function getJson<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
+function formatWindow(filter: Record<string, unknown>): string {
+  const parts = Object.entries(filter).map(
+    ([key, value]) => `${key}=${String(value)}`,
+  );
+  return parts.length > 0 ? parts.join(" · ") : "—";
+}
+
 export default function App() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [views, setViews] = useState<ViewMetric[]>([]);
   const [charts, setCharts] = useState<ChartSpec<unknown>[]>([]);
+  const [diagnoses, setDiagnoses] = useState<Diagnosis[]>([]);
   const [environment, setEnvironment] = useState<Environment | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -31,16 +41,40 @@ export default function App() {
       getJson<{ runs: Run[] }>("/runs"),
       getJson<{ views: ViewMetric[] }>("/views"),
       getJson<{ charts: ChartSpec<unknown>[] }>("/charts"),
+      getJson<{ diagnoses: Diagnosis[] }>("/diagnosis").catch(() => ({
+        diagnoses: [],
+      })),
       getJson<Environment>("/environment").catch(() => null),
     ])
-      .then(([runPayload, viewPayload, chartPayload, env]) => {
+      .then(([runPayload, viewPayload, chartPayload, diagnosisPayload, env]) => {
         setRuns(runPayload.runs);
         setViews(viewPayload.views);
         setCharts(chartPayload.charts);
+        setDiagnoses(diagnosisPayload.diagnoses);
         setEnvironment(env);
       })
       .catch((reason: Error) => setError(reason.message));
   }, []);
+
+  const timingRuns = useMemo(
+    () => runs.filter((run) => run.run_class === "timing"),
+    [runs],
+  );
+
+  const diagnosticRuns = useMemo(
+    () => runs.filter((run) => run.run_class !== "timing"),
+    [runs],
+  );
+
+  const visibleDiagnosticRuns = useMemo(() => {
+    if (!selectedRunId) {
+      return diagnosticRuns;
+    }
+    return diagnosticRuns.filter(
+      (run) =>
+        run.run_id === selectedRunId || run.parent_run_id === selectedRunId,
+    );
+  }, [diagnosticRuns, selectedRunId]);
 
   const viewByImpl = useMemo(() => {
     const mapping = new Map<string, ViewMetric>();
@@ -49,6 +83,17 @@ export default function App() {
     }
     return mapping;
   }, [views]);
+
+  const visibleDiagnoses = useMemo(() => {
+    if (!selectedRunId) {
+      return diagnoses;
+    }
+    return diagnoses.filter(
+      (diagnosis) =>
+        diagnosis.run_id === selectedRunId ||
+        diagnosis.parent_run_id === selectedRunId,
+    );
+  }, [diagnoses, selectedRunId]);
 
   const hasData =
     runs.length > 0 ||
@@ -82,20 +127,128 @@ export default function App() {
       {hasData ? (
         <section className="charts" aria-label="图表">
           {charts.map((chart) => (
-            <ChartRenderer key={chart.chart_id} chart={chart} />
+            <ChartRenderer
+              key={chart.chart_id}
+              chart={chart}
+              onSelectRun={setSelectedRunId}
+            />
           ))}
         </section>
       ) : null}
 
       {hasData ? (
-        <p className="note" data-testid="diagnostics-not-run">
-          诊断归因：阶段 3 实现；当前 not_run，不把 timeline / profiling 数字混入验收图。
-        </p>
+        <section className="diagnosis" data-testid="diagnosis-panel">
+          <h2>诊断归因</h2>
+          <p className="note">
+            timeline / profiling 诊断运行与 timing 运行分列；剖析数字只在本区展示，不进入验收对比图。
+          </p>
+          {selectedRunId ? (
+            <p className="note" data-testid="diagnosis-filter">
+              筛选 run {shortHash(selectedRunId)}
+              <button
+                type="button"
+                className="link-button"
+                data-testid="diagnosis-clear"
+                onClick={() => setSelectedRunId(null)}
+              >
+                清除筛选
+              </button>
+            </p>
+          ) : null}
+          {visibleDiagnoses.length === 0 ? (
+            <p className="empty" data-testid="diagnosis-not-run">
+              诊断归因：not_run；先执行 warp-gauge diagnose 记录诊断运行。
+            </p>
+          ) : (
+            <div className="diagnosis-list">
+              {visibleDiagnoses.map((diagnosis) => (
+                <article
+                  key={diagnosis.diag_id}
+                  className={`diagnosis-entry ${diagnosis.status}`}
+                  data-testid="diagnosis-entry"
+                >
+                  <h3>
+                    {diagnosis.adapter_version} · {diagnosis.tool}
+                  </h3>
+                  <p className="note">
+                    {diagnosis.run_class} · {diagnosis.run_status} ·{" "}
+                    {diagnosis.visibility} · {diagnosis.started_at}
+                  </p>
+                  <p
+                    className={diagnosis.status === "available" ? "good" : "bad"}
+                    data-testid="diagnosis-status"
+                  >
+                    {diagnosis.status}
+                    {diagnosis.reason ? ` · ${diagnosis.reason}` : ""}
+                  </p>
+                  <p data-testid="diagnosis-attribution">
+                    {diagnosis.attribution.summary}
+                  </p>
+                  <p className="sub">
+                    窗口：{formatWindow(diagnosis.window_filter)} · 工具版本：
+                    {diagnosis.version}
+                  </p>
+                  <ul className="rule-hits">
+                    {diagnosis.rule_hits.map((hit) => (
+                      <li
+                        key={`${diagnosis.diag_id}-${hit.rule_id}`}
+                        className={`rule-hit ${hit.status}`}
+                        data-testid="rule-hit"
+                      >
+                        <strong>
+                          {hit.rule_id}@{hit.rule_version}
+                        </strong>{" "}
+                        <span>{hit.status}</span>
+                        <div>{hit.message}</div>
+                        <div className="sub">
+                          证据：{hit.evidence_refs.join(", ") || "—"}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              ))}
+            </div>
+          )}
+          {visibleDiagnosticRuns.length > 0 ? (
+            <div data-testid="diagnostic-runs">
+              <h3>诊断运行（{visibleDiagnosticRuns.length} 条）</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th>run_id</th>
+                    <th>工具</th>
+                    <th>类别</th>
+                    <th>状态</th>
+                    <th>错误 / 原因</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleDiagnosticRuns.map((run) => (
+                    <tr
+                      key={run.run_id}
+                      data-testid={`diagnostic-run-${run.run_id}`}
+                      className={run.status === "succeeded" ? undefined : "failed"}
+                    >
+                      <td className="mono">{shortHash(run.run_id)}</td>
+                      <td>{run.tool ?? "—"}</td>
+                      <td>{run.run_class}</td>
+                      <td className={run.status === "succeeded" ? "good" : "bad"}>
+                        {run.status}
+                      </td>
+                      <td>{run.error_summary?.message ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </section>
       ) : null}
 
-      {runs.length > 0 ? (
+      {timingRuns.length > 0 ? (
         <section>
-          <h2>运行记录（{runs.length} 条）</h2>
+          <h2>运行记录（{timingRuns.length} 条）</h2>
           <table>
             <thead>
               <tr>
@@ -106,10 +259,11 @@ export default function App() {
                 <th>95% CI</th>
                 <th>轮数 / 样本</th>
                 <th>record_hash</th>
+                <th>诊断</th>
               </tr>
             </thead>
             <tbody>
-              {runs.map((run) => {
+              {timingRuns.map((run) => {
                 const view = viewByImpl.get(run.impl_id);
                 const failed = run.status !== "succeeded";
                 return (
@@ -128,6 +282,16 @@ export default function App() {
                       {view ? `${view.round_count} / ${view.sample_count}` : "—"}
                     </td>
                     <td className="mono">{shortHash(run.record_hash)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="link-button"
+                        data-testid={`run-diagnosis-${run.run_id}`}
+                        onClick={() => setSelectedRunId(run.run_id)}
+                      >
+                        下钻
+                      </button>
+                    </td>
                   </tr>
                 );
               })}
