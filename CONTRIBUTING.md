@@ -1,7 +1,7 @@
 # 贡献指南
 
 > **文件名**：CONTRIBUTING.md（固定，不带版本号）
-> **当前版本**：v0.4 · **对应 tag**：`v0.1.0` · **生成日期**：2026-12-11
+> **当前版本**：v0.5 · **对应 tag**：`v0.2.0` · **生成日期**：2026-12-11
 > **维护方**：Agent · **上游文档**：执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么参与、提交规范是什么
@@ -25,12 +25,14 @@ CI=1 python tests/check_docs.py
 
 # Python 3.11 测量环境
 python3.11 -m venv .venv
-.venv/bin/python -m pip install -e .
-.venv/bin/python -m pip install pytest httpx
+.venv/bin/python -m pip install -e '.[dev]'
 .venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
 
 # 全部测试
 .venv/bin/python -m pytest tests/ -q
+
+# 覆盖率
+.venv/bin/python -m pytest --cov=warp_gauge --cov-report=term-missing tests/ -q
 
 # 单个测试文件
 .venv/bin/python -m pytest tests/test_docs.py -q
@@ -46,6 +48,7 @@ python3.11 -m venv .venv
 # 前端（Node 20）
 npm --prefix web ci
 npm --prefix web test -- --run
+npm --prefix web run coverage
 npm --prefix web run build
 ```
 
@@ -54,6 +57,9 @@ npm --prefix web run build
 ## 门禁
 
 - 测试全绿；文档校验通过。
+- 可视化改动必须有 DOM / 浏览器级断言，至少覆盖图表水印、失败点、空态与导出入口。
+- 图表不得截断坐标轴、省略误差棒、只画中位数或隐藏失败点；公开导出必须过滤 private / closed。
+- 稳定性不足必须写 `insufficient`，不得用单会话 / 单日期或估算补齐排序、相关性或 CI。
 - 涉及测量 / 正确性的改动，必须有**真实运行证据**（非空输出、run_id / 路径 / 时间），单测通过不等于功能跑过。
 - 失败 / 中断运行保留，不删除、不伪造成成功。
 - 数字标来源：实测 / 推算 / 外部参考分列；未获得写「未获得 + 原因」。
