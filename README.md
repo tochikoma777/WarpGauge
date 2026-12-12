@@ -3,7 +3,7 @@
 **A Trustworthy LLM Kernel Lab** — 面向大模型算子的可信实验台。
 
 > **文件名**：README.md（固定，不带版本号）
-> **当前版本**：v0.5 · **对应 tag**：`v0.2.0` · **生成日期**：2026-12-11
+> **当前版本**：v0.8 · **对应 tag**：`v0.3.0` · **生成日期**：2026-12-12
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么安装、怎么跑、怎么贡献
@@ -22,11 +22,12 @@
 
 ## 当前状态
 
-**阶段 2 已收尾（tag `v0.2.0`）；阶段 3 诊断链路待 `/start`。** 当前可运行：文档校验、正确性门禁、`attention_warm_v1` 计时、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出。
+**阶段 3 已收尾（tag `v0.3.0`）；阶段 4 检索更新闭环任务卡已写，待 `/start`。** 当前可运行：文档校验、正确性门禁、`attention_warm_v1` 计时、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出，以及 `cuda_events` timeline 诊断、`DiagnosticReport` / `RuleHit`、`/diagnosis` 与前端下钻。
 
 - 阶段 2 实测：4 个会话 × 2 实现 × 500 样本 / 5 轮；覆盖 2 个日历日期（2026-12-11 ×3、2026-12-12 ×1），稳定性 `available`（反转率 0、Spearman/Kendall 1.0）。
-- 代码 tag：`v0.2.0`（阶段 2，代码提交 `4e49add`）；阶段 3 预期 `v0.3.0`。
-- 平台命令：`warp-gauge probe` / `run` / `serve` 已可用；`/charts` 为阶段 2 新增只读接口。
+- 阶段 3 诊断：1 条真实 `cuda_events` timeline（100 样本，warmup 25）；`kernel_time_share=0.8940`、`launch_overhead=0.018165 ms/iteration`，两条规则均命中。`nsys` / `ncu` 在代码验收时未安装，报告记 `not_available + reason`；此后已在本机用户目录补装 Nsight Systems `2026.6.1` / Nsight Compute `2025.3.1`，Windows 计数器权限已开启，`ncu` 已取得真实 kernel 指标；代码尚未自动接入 Nsight 报告。
+- 代码 tag：`v0.3.0`（阶段 3，代码/测试提交 `6198f3e`）；阶段 4 预期 `v0.4.0`。
+- 平台命令：`warp-gauge probe` / `run` / `diagnose` / `serve` 已可用；`/diagnosis` 为阶段 3 新增只读接口。
 
 ## 五分钟上手
 
@@ -53,7 +54,10 @@ python3.11 -m venv .venv
 .venv/bin/warp-gauge probe
 .venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs
 
-# 7. 只读 API（127.0.0.1:8000）
+# 7. 对刚生成的 timing run 记录一条 timeline 诊断（替换 <run_id>）
+.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool cuda_events
+
+# 8. 只读 API（127.0.0.1:8000）
 .venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000
 ```
 
@@ -98,9 +102,35 @@ npm --prefix web run dev -- --host 127.0.0.1
 
 > 4 会话 / 2 日期，`stability_metric` 为 `available`：排序反转率 0.0、Spearman / Kendall 1.0；SDPA 会话 CI `[0.151232, 0.199712]`，Triton 会话 CI `[0.088560, 0.089744]`。仍只代表当前单机 4 会话，不构成跨机排名。
 
+## 诊断归因
+
+诊断运行与 timing 运行分列：`diagnose` 以一条成功的 timing RunRecord 为父记录，写入新的 `timeline` / `profiling` RunRecord、`diagnostics.jsonl` 中的 `DiagnosticReport` / `RuleHit`，以及 `runs/<run_id>/timeline.json` 证据；不改写父记录，剖析数字不进入验收对比表。
+
+```bash
+# 先取 timing run 的 run_id，再记录 timeline 诊断
+.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool cuda_events
+# 工具探测；缺失时保留 skipped 记录与 not_available + reason
+.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool nsys
+.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool ncu
+```
+
+阶段 3 真实证据（2026-12-12，RTX 5060 Laptop 8GB，`mha_base` / fp32 / normal）：
+
+| 工具 | 状态 | 窗口 | kernel 时间占比 | launch/other 开销 | 规则命中 |
+|---|---|---|---:|---:|---|
+| `cuda_events` | `available` | 100 样本，warmup 25 | 0.8940 | 0.018165 ms/iteration | `kernel_time_share`、`launch_overhead` 均 `matched` |
+| `nsys` | `not_available` | — | — | — | —（`nsys not found on PATH`） |
+| `ncu` | `not_available` | — | — | — | —（`ncu not found on PATH; counter permissions not probed`） |
+
+> 规则阈值：`kernel_time_share < 0.95`、`launch_overhead_ms_per_iteration > 0.005 ms`；均为阶段 3 初始口径，不是跨机结论。诊断运行 `run_id=01a26a3b-399a-73e6-be0e-9b9fb42ee99a`，`diag_id=44566f4e17c9685f24ad3c788a48f1642951d0c61606f497fe2f7ce492c9471d`；证据在本地 `tmp/stage3-runs/`。
+
+> 上表是阶段 3 代码验收时的状态（当时 `nsys` / `ncu` 未安装）。之后已在当前 WSL 用户目录补装 Nsight Systems `2026.6.1` 与 Nsight Compute `2025.3.1`，`ncu` 已实测 `_attention_fwd`（Duration 122.02 us、Achieved Occupancy 8.33%）；安装路径、Windows 权限步骤与口径差异见 `docs/记录/数据源手册.md` §3.3。`warp-gauge diagnose` 尚未自动调用/解析 Nsight 报告。
+
 ## 面板 / 可视化
 
-阶段 2 前端位于 `web/`：读取 `/runs`、`/views`、`/charts`、`/environment`，展示速度 × 正确性 Pareto、逐实现对比（IQR / 95% CI / 误差棒）、shape×dtype 热力、测量血缘、趋势稳定性；每图绑定问句、显示测量条件水印与失败点，可导出单图 SVG（公开导出过滤 private / closed）。roofline 在峰值带宽未获得时显示 `not_available + reason`，不编造 SOL。
+阶段 2 前端位于 `web/`：读取 `/runs`、`/views`、`/charts`、`/diagnosis`、`/environment`，展示速度 × 正确性 Pareto、逐实现对比（IQR / 95% CI / 误差棒）、shape×dtype 热力、测量血缘、趋势稳定性；每图绑定问句、显示测量条件水印与失败点，可导出单图 SVG（公开导出过滤 private / closed）。roofline 在峰值带宽未获得时显示 `not_available + reason`，不编造 SOL。
+
+阶段 3 诊断区读取 `/diagnosis`：展示工具、窗口、规则命中、证据引用与归因文本；工具缺失显示 `not_available + reason`，没有诊断记录显示 `not_run`；从血缘图和运行表的「下钻」按 `run_id` 过滤。timeline / profiling 数字只在诊断区展示，不进入验收对比图。
 
 ## 加一个方法 / 扩展
 
@@ -118,8 +148,11 @@ npm --prefix web run dev -- --host 127.0.0.1
 | 单测单个用例 | `.venv/bin/python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q` |
 | 环境探测 | `.venv/bin/warp-gauge probe` |
 | 单会话真实运行 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json` |
+| 诊断运行（timeline） | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --parent-run <run_id> --tool cuda_events` |
+| 诊断工具探测 | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --parent-run <run_id> --tool nsys` / `--tool ncu` |
 | 只读 API | `.venv/bin/warp-gauge serve --data tmp/runs` |
 | 图表 API | `curl 'http://127.0.0.1:8000/charts?include_private=true'` |
+| 诊断 API | `curl 'http://127.0.0.1:8000/diagnosis?include_private=true&rule_id=launch_overhead'` |
 | 前端测试 / 覆盖率 / 构建 | `npm --prefix web test -- --run` / `npm --prefix web run coverage` / `npm --prefix web run build` |
 | 前端开发服务器 | `npm --prefix web run dev -- --host 127.0.0.1`（需先启动 `serve`） |
 | 阶段开工 | `/start` |

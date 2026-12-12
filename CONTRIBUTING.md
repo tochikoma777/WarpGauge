@@ -1,7 +1,7 @@
 # 贡献指南
 
 > **文件名**：CONTRIBUTING.md（固定，不带版本号）
-> **当前版本**：v0.5 · **对应 tag**：`v0.2.0` · **生成日期**：2026-12-11
+> **当前版本**：v0.8 · **对应 tag**：`v0.3.0` · **生成日期**：2026-12-12
 > **维护方**：Agent · **上游文档**：执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么参与、提交规范是什么
@@ -11,7 +11,7 @@
 
 - **文档与骨架校验**：Python `>=3.11,<4`；零第三方依赖。
 - **平台开发**：正式测量环境锁 Python 3.11.x、Node.js 20 LTS（前端）、Docker（工具链隔离）。
-- **GPU / CUDA（2026-12-11 实测）**：RTX 5060 Laptop 8GB、驱动 591.86、compute capability 12.0；PyTorch 2.11.0+cu128、Triton 3.6.0；系统 `nvcc` 为 12.4。nsys / ncu 未安装，计数器权限未探测。
+- **GPU / CUDA（2026-12-11 实测）**：RTX 5060 Laptop 8GB、驱动 591.86、compute capability 12.0；PyTorch 2.11.0+cu128、Triton 3.6.0；系统 `nvcc` 为 12.4。Nsight Systems `2026.6.1` 与 Nsight Compute `2025.3.1` 已装在当前 WSL 用户的 `~/.local/opt`，入口 `~/.local/bin/nsys` / `~/.local/bin/ncu`；`ncu` 需 Windows 宿主开启 GPU 性能计数器权限。
 - **凭据**：API token / 云凭据只放仓库外环境文件；不提交、不进日志、不进报告。
 
 ## 运行与测试
@@ -43,6 +43,7 @@ python3.11 -m venv .venv
 # 环境探测 / 单会话真实运行 / 只读 API
 .venv/bin/warp-gauge probe
 .venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs
+.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool cuda_events
 .venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000
 
 # 前端（Node 20）
@@ -52,7 +53,7 @@ npm --prefix web run coverage
 npm --prefix web run build
 ```
 
-> 正确性门禁不可跳过；`run` 只会对通过门禁的候选计时。nsys / ncu 命令尚未可用，不在 PR 中使用未实现的诊断命令。CI 模式只用于无未入库输入件的环境，不替代负责人本地完整校验。
+> 正确性门禁不可跳过；`run` 只会对通过门禁的候选计时。诊断运行必须引用已成功的 timing 父记录；`diagnose --tool nsys|ncu` 当前只做版本探测并保留 `not_available + reason`，尚未自动调用/解析 Nsight 报告；真实接入需另开任务卡。CI 模式只用于无未入库输入件的环境，不替代负责人本地完整校验。
 
 ## 门禁
 
@@ -60,7 +61,8 @@ npm --prefix web run build
 - 可视化改动必须有 DOM / 浏览器级断言，至少覆盖图表水印、失败点、空态与导出入口。
 - 图表不得截断坐标轴、省略误差棒、只画中位数或隐藏失败点；公开导出必须过滤 private / closed。
 - 稳定性不足必须写 `insufficient`，不得用单会话 / 单日期或估算补齐排序、相关性或 CI。
-- 涉及测量 / 正确性的改动，必须有**真实运行证据**（非空输出、run_id / 路径 / 时间），单测通过不等于功能跑过。
+- 诊断运行与 timing 运行分列；timeline / profiling 数字不得进入验收对比表；`nsys` / `ncu` 未获得时写 `not_available + reason`，不得伪造版本、计数器权限或归因。
+- 涉及测量 / 正确性 / 诊断的改动，必须有**真实运行证据**（非空输出、run_id / 路径 / 时间），单测通过不等于功能跑过。
 - 失败 / 中断运行保留，不删除、不伪造成成功。
 - 数字标来源：实测 / 推算 / 外部参考分列；未获得写「未获得 + 原因」。
 - 不把作者声称值写入验收结论。

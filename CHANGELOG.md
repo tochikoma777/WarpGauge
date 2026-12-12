@@ -1,10 +1,33 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.5 · **对应 tag**：`v0.2.0` · **生成日期**：2026-12-11
+> **当前版本**：v0.6 · **对应 tag**：`v0.3.0` · **生成日期**：2026-12-12
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
+
+## [0.3.0] - 2026-12-12
+
+阶段 3 诊断链路。代码/测试提交 `6198f3e`；验收报告 `docs/记录/验收报告/阶段3-—-2026-12-12.md`。
+
+### Added
+
+- `warp-gauge diagnose`：timing 父记录 → timeline / profiling 独立 RunRecord；失败记录保留。
+- `cuda_events` timeline 采集（100 样本 / warmup 25）与 `DiagnosticReport@1` / `RuleHit@1` 契约；内容寻址、证据引用与归因文本。
+- 规则最小集：`kernel_time_share < 0.95`、`launch_overhead_ms_per_iteration > 0.005 ms`。
+- 只读 `/diagnosis`、`/diagnosis/{diag_id}`，支持 `run_id` / `impl_id` / `rule_id` 过滤与可见性。
+- 前端诊断区：工具、窗口、规则命中、归因、`not_run` / `not_available`、失败运行与血缘下钻。
+
+### Data
+
+- 真实 `cuda_events` timeline：`run_id=01a26a3b-399a-73e6-be0e-9b9fb42ee99a`；`kernel_time_share=0.893988`、`launch_overhead=0.018165 ms/iteration`，两规则 matched。
+- 验收后补装 Nsight Systems `2026.6.1` / Nsight Compute `2025.3.1`；`ncu` 实测 `_attention_fwd`：Duration 122.02 us、Occupancy 8.33%、Registers 255、Dynamic Shared Memory 65.54 KB。
+
+### Known limits
+
+- `nsys` / `ncu` 尚未自动接入 `diagnose`；真实报告解析列入 L8。
+- WSL2 的 `ncu` 计数器权限依赖 Windows 宿主设置；安装路径与权限步骤见数据源手册 §3.3。
+- profiling 数字只进诊断区，不与 timing 验收表混算；不声称跨机结论。
 
 ## [0.2.0] - 2026-12-12
 
