@@ -104,6 +104,31 @@ def test_views_are_derived_and_filtered(tmp_path):
         assert view["round_count"] == 5
 
 
+def test_charts_are_read_only_and_filtered(tmp_path):
+    client, public, private = build_client(tmp_path)
+    public_charts = client.get("/charts").json()
+    assert public_charts["count"] == 6
+    for chart in public_charts["charts"]:
+        assert private["record_hash"] not in chart["source_record_hashes"]
+
+    all_charts = client.get("/charts", params={"include_private": "true"}).json()
+    assert any(
+        private["record_hash"] in chart["source_record_hashes"]
+        for chart in all_charts["charts"]
+    )
+
+    public_id = public_charts["charts"][0]["chart_id"]
+    private_id = all_charts["charts"][0]["chart_id"]
+    assert client.get(f"/charts/{public_id}").status_code == 200
+    assert client.get(f"/charts/{private_id}").status_code == 404
+    assert (
+        client.get(
+            f"/charts/{private_id}", params={"include_private": "true"}
+        ).status_code
+        == 200
+    )
+
+
 def test_manifest_visibility_filter(tmp_path):
     client, _, _ = build_client(tmp_path)
     assert client.get("/manifests").json()["count"] == 1
