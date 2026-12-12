@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type {
   ChartSpec,
+  Diagnosis,
+  LineageData,
   ParetoData,
   RooflineData,
 } from "./types";
@@ -97,6 +99,82 @@ const roofline: ChartSpec<RooflineData> = {
   source_record_hashes: [],
 };
 
+const lineage: ChartSpec<LineageData> = {
+  schema_version: "chart_spec@1",
+  chart_id: "7".repeat(64),
+  chart_type: "lineage",
+  question: "这个点来自哪些运行？",
+  title: "测量血缘",
+  component: "attention",
+  metric: null,
+  status: "available",
+  reason: null,
+  watermark: {
+    environment: "RTX 5090",
+    env_id: "e".repeat(64),
+    protocol_ids: ["b".repeat(64)],
+    dtypes: ["fp32"],
+    shape_ids: ["mha_base"],
+    session_count: 1,
+    date_count: 1,
+    visibility: "local",
+  },
+  data: {
+    entries: [
+      {
+        run_id: "run-1",
+        record_hash: "d".repeat(64),
+        impl_id: "c".repeat(64),
+        adapter_version: "sdpa@1",
+        status: "succeeded",
+        started_at: "2026-12-11T10:00:00.000Z",
+        dtype: "fp32",
+        shape_id: "mha_base",
+        visibility: "public",
+        source_commit: null,
+        build_artifact_id: null,
+        env_fingerprint_id: "e".repeat(64),
+        code_version: "git:test",
+        view_id: "v".repeat(64),
+        view_source_record_hashes: [],
+        error_summary: null,
+      },
+    ],
+  },
+  failure_points: [],
+  source_record_hashes: ["d".repeat(64)],
+};
+
+const diagnosis: Diagnosis = {
+  diag_id: "9".repeat(64),
+  run_id: "diag-1",
+  tool: "cuda_events",
+  version: "2.11.0",
+  window_filter: { kind: "post_warmup", iterations: 100 },
+  metrics: { kernel_time_share: 0.87, launch_overhead_ms_per_iteration: 0.02 },
+  rule_hits: [
+    {
+      rule_id: "launch_overhead",
+      rule_version: "1",
+      status: "matched",
+      evidence_refs: ["metrics.launch_overhead_ms_per_iteration"],
+      message: "launch/other overhead 0.020000 ms per iteration above threshold",
+    },
+  ],
+  attribution: { summary: "kernel time share 0.8700; launch overhead matched" },
+  replay_flags: { cache_cleared: false, clock_locked: false, replay: false },
+  status: "available",
+  reason: null,
+  impl_id: "c".repeat(64),
+  adapter_version: "sdpa@1",
+  run_class: "timeline",
+  run_status: "succeeded",
+  visibility: "public",
+  started_at: "2026-12-12T10:00:00.000Z",
+  record_hash: "8".repeat(64),
+  parent_run_id: "run-1",
+};
+
 function stubFetch(payloads: Record<string, unknown>): void {
   vi.stubGlobal(
     "fetch",
@@ -137,6 +215,7 @@ describe("App", () => {
             record_hash: "d".repeat(64),
             impl_id: "c".repeat(64),
             adapter_version: "sdpa@1",
+            run_class: "timing",
             status: "succeeded",
             started_at: "2026-12-11T10:00:00.000Z",
             dtype: "fp32",
@@ -144,10 +223,31 @@ describe("App", () => {
             component: "attention",
             visibility: "public",
           },
+          {
+            run_id: "diag-failed",
+            record_hash: "6".repeat(64),
+            impl_id: "c".repeat(64),
+            adapter_version: "sdpa@1",
+            run_class: "timeline",
+            status: "failed",
+            started_at: "2026-12-11T10:01:00.000Z",
+            dtype: "fp32",
+            shape_id: "mha_base",
+            component: "attention",
+            tool: "cuda_events",
+            parent_run_id: "run-1",
+            error_summary: {
+              stage: "diagnose",
+              code: "timeline_failed",
+              message: "boom",
+            },
+            visibility: "public",
+          },
         ],
       },
       "/views": { views: [] },
-      "/charts": { charts: [pareto, roofline] },
+      "/charts": { charts: [pareto, roofline, lineage] },
+      "/diagnosis": { diagnoses: [diagnosis] },
       "/environment": {
         gpu: "RTX 5090",
         driver: "1",
@@ -167,7 +267,62 @@ describe("App", () => {
     ).toContain("out of memory");
     expect(container.querySelector('[data-testid="export-svg"]')).not.toBeNull();
     expect(container.textContent).toContain("not_available");
-    expect(container.textContent).toContain("not_run");
+    expect(container.textContent).toContain("launch_overhead@1");
+    expect(
+      container.querySelector('[data-testid="diagnosis-attribution"]')?.textContent,
+    ).toContain("kernel time share 0.8700");
+    expect(container.querySelector('[data-testid="diagnosis-entry"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="lineage-diagnosis-run-1"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="diagnostic-run-diag-failed"]')
+        ?.textContent,
+    ).toContain("boom");
+
+    const drilldown = container.querySelector(
+      '[data-testid="lineage-diagnosis-run-1"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      drilldown.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      container.querySelector('[data-testid="diagnosis-filter"]')?.textContent,
+    ).toContain("run-1");
+    expect(
+      container.querySelector('[data-testid="run-diagnosis-run-1"]'),
+    ).not.toBeNull();
+    act(() => root.unmount());
+  });
+
+  it("shows not_run when runs exist but no diagnosis was recorded", async () => {
+    stubFetch({
+      "/runs": {
+        runs: [
+          {
+            run_id: "run-1",
+            record_hash: "d".repeat(64),
+            impl_id: "c".repeat(64),
+            adapter_version: "sdpa@1",
+            run_class: "timing",
+            status: "succeeded",
+            started_at: "2026-12-11T10:00:00.000Z",
+            dtype: "fp32",
+            shape_id: "mha_base",
+            component: "attention",
+            visibility: "public",
+          },
+        ],
+      },
+      "/views": { views: [] },
+      "/charts": { charts: [pareto] },
+      "/diagnosis": { diagnoses: [] },
+    });
+
+    const { container, root } = await renderApp();
+    expect(container.querySelector('[data-testid="diagnosis-not-run"]')).not.toBeNull();
+    expect(container.textContent).toContain("warp-gauge diagnose");
     act(() => root.unmount());
   });
 

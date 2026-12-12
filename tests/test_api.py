@@ -3,6 +3,7 @@ import json
 from fastapi.testclient import TestClient
 
 from warp_gauge.api import create_app
+from warp_gauge.diagnosis import DiagnosticStore, build_report
 from warp_gauge.records import RecordStore, new_record
 
 HASH = "a" * 64
@@ -53,6 +54,23 @@ def build_client(tmp_path):
     private = make_record(visibility="private", impl_id="b" * 64)
     store.append(public)
     store.append(private)
+    diagnostics = DiagnosticStore(tmp_path)
+    for parent, visibility in ((public, "public"), (private, "private")):
+        diagnostic = make_diagnostic_record(parent, visibility=visibility)
+        store.append(diagnostic)
+        report = build_report(
+            run_id=diagnostic["run_id"],
+            tool="cuda_events",
+            version="2.11.0",
+            window_filter={"kind": "post_warmup", "iterations": 3},
+            metrics={
+                "kernel_time_share": 0.8,
+                "launch_overhead_ms_per_iteration": 0.02,
+            },
+            status="available",
+            reason=None,
+        )
+        diagnostics.append(report)
     (tmp_path / "manifests.jsonl").write_text(
         json.dumps(
             {
@@ -73,14 +91,54 @@ def build_client(tmp_path):
     return TestClient(create_app(tmp_path)), public, private
 
 
+def make_diagnostic_record(parent: dict, *, visibility: str) -> dict:
+    return new_record(
+        impl_id=parent["impl_id"],
+        run_class="timeline",
+        protocol_id="b" * 64,
+        shape_matrix_id="c" * 64,
+        input_trace_hash="d" * 64,
+        env_fingerprint_id="e" * 64,
+        code_version="git:test",
+        config_hash="f" * 64,
+        seed=0,
+        adapter_version="adapter@1",
+        status="succeeded",
+        raw_artifacts=[
+            {
+                "artifact_id": "1" * 64,
+                "relative_path": f"runs/{parent['run_id']}/timeline.json",
+                "size_bytes": 1,
+                "media_type": "application/json",
+            }
+        ],
+        samples=[{"iteration": 0, "kernel_ms": 1.0}],
+        error_summary=None,
+        lineage={
+            "source_commit": None,
+            "build_artifact_id": None,
+            "reference_id": "2" * 64,
+            "correctness_report_id": "3" * 64,
+            "parent_record_hashes": [parent["record_hash"]],
+        },
+        extensions={
+            "visibility": visibility,
+            "component": "attention",
+            "dtype": "fp32",
+            "parent_run_id": parent["run_id"],
+        },
+    )
+
+
 def test_runs_are_filtered_by_visibility(tmp_path):
     client, public, private = build_client(tmp_path)
     visible = client.get("/runs").json()
-    assert visible["count"] == 1
-    assert visible["runs"][0]["run_id"] == public["run_id"]
+    assert visible["count"] == 2
+    assert public["run_id"] in {run["run_id"] for run in visible["runs"]}
+    assert private["run_id"] not in {run["run_id"] for run in visible["runs"]}
 
     everything = client.get("/runs", params={"include_private": "true"}).json()
-    assert everything["count"] == 2
+    assert everything["count"] == 4
 
 
 def test_hidden_run_is_404(tmp_path):
@@ -133,3 +191,91 @@ def test_manifest_visibility_filter(tmp_path):
     client, _, _ = build_client(tmp_path)
     assert client.get("/manifests").json()["count"] == 1
     assert client.get("/manifests", params={"include_private": "true"}).json()["count"] == 2
+
+
+def test_diagnosis_is_filtered_by_visibility_and_filters(tmp_path):
+    client, public, private = build_client(tmp_path)
+    public_diagnoses = client.get("/diagnosis").json()
+    assert public_diagnoses["count"] == 1
+    entry = public_diagnoses["diagnoses"][0]
+    assert entry["parent_run_id"] == public["run_id"]
+    assert entry["impl_id"] == public["impl_id"]
+    assert entry["visibility"] == "public"
+    assert {hit["rule_id"] for hit in entry["rule_hits"]} == {
+        "kernel_time_share",
+        "launch_overhead",
+    }
+
+    everything = client.get("/diagnosis", params={"include_private": "true"}).json()
+    assert everything["count"] == 2
+
+    by_run = client.get("/diagnosis", params={"run_id": entry["run_id"]}).json()
+    assert by_run["count"] == 1
+    by_impl = client.get("/diagnosis", params={"impl_id": public["impl_id"]}).json()
+    assert by_impl["count"] == 1
+    by_rule = client.get(
+        "/diagnosis",
+        params={"rule_id": "launch_overhead", "include_private": "true"},
+    ).json()
+    assert by_rule["count"] == 2
+    missing = client.get("/diagnosis", params={"rule_id": "no_such_rule"}).json()
+    assert missing["count"] == 0
+
+
+def test_failed_diagnostic_run_is_retained(tmp_path):
+    failed = new_record(
+        impl_id="a" * 64,
+        run_class="timeline",
+        protocol_id="b" * 64,
+        shape_matrix_id="c" * 64,
+        input_trace_hash="d" * 64,
+        env_fingerprint_id="e" * 64,
+        code_version="git:test",
+        config_hash="f" * 64,
+        seed=0,
+        adapter_version="adapter@1",
+        status="failed",
+        raw_artifacts=[],
+        samples=[],
+        error_summary={
+            "stage": "diagnose",
+            "code": "timeline_failed",
+            "message": "boom",
+        },
+        lineage={
+            "source_commit": None,
+            "build_artifact_id": None,
+            "reference_id": None,
+            "correctness_report_id": None,
+            "parent_record_hashes": [],
+        },
+        extensions={
+            "visibility": "public",
+            "component": "attention",
+            "tool": "cuda_events",
+        },
+    )
+    RecordStore(tmp_path).append(failed)
+    client = TestClient(create_app(tmp_path))
+    runs = client.get("/runs", params={"include_private": "true"}).json()["runs"]
+    entry = next(item for item in runs if item["run_id"] == failed["run_id"])
+    assert entry["status"] == "failed"
+    assert entry["run_class"] == "timeline"
+    assert entry["error_summary"]["message"] == "boom"
+    assert client.get("/diagnosis", params={"include_private": "true"}).json()["count"] == 0
+
+
+def test_hidden_diagnosis_is_404(tmp_path):
+    client, _, _ = build_client(tmp_path)
+    all_diagnoses = client.get(
+        "/diagnosis", params={"include_private": "true"}
+    ).json()["diagnoses"]
+    private_entry = next(item for item in all_diagnoses if item["visibility"] == "private")
+    assert client.get(f"/diagnosis/{private_entry['diag_id']}").status_code == 404
+    assert (
+        client.get(
+            f"/diagnosis/{private_entry['diag_id']}",
+            params={"include_private": "true"},
+        ).status_code
+        == 200
+    )

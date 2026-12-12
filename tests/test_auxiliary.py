@@ -65,8 +65,10 @@ def test_diagnostic_report_is_content_addressed():
             "window_filter": {},
             "metrics": {},
             "rule_hits": [],
-            "attribution": {},
+            "attribution": {"summary": "not available", "rule_ids": []},
             "replay_flags": {},
+            "status": "not_available",
+            "reason": "nsys not found on PATH",
             "version": "diag@1",
         },
         "diag_id",
@@ -77,14 +79,91 @@ def test_diagnostic_report_is_content_addressed():
         validate_diagnostic_report(report)
 
 
+def test_diagnostic_report_requires_reason_when_unavailable():
+    report = seal(
+        {
+            "diag_id": "",
+            "run_id": "01a265a7-5157-72a1-9830-3b460943ceb9",
+            "tool": "nsys",
+            "window_filter": {},
+            "metrics": {},
+            "rule_hits": [],
+            "attribution": {"summary": "unavailable"},
+            "replay_flags": {},
+            "status": "not_available",
+            "reason": None,
+            "version": "diag@1",
+        },
+        "diag_id",
+    )
+    with pytest.raises(ContractError):
+        validate_diagnostic_report(report)
+
+
+def test_diagnostic_report_rejects_unknown_fields():
+    report = seal(
+        {
+            "diag_id": "",
+            "run_id": "01a265a7-5157-72a1-9830-3b460943ceb9",
+            "tool": "cuda_events",
+            "window_filter": {},
+            "metrics": {},
+            "rule_hits": [],
+            "attribution": {"summary": "ok"},
+            "replay_flags": {},
+            "status": "available",
+            "reason": None,
+            "version": "2.11",
+            "unexpected": True,
+        },
+        "diag_id",
+    )
+    with pytest.raises(ContractError):
+        validate_diagnostic_report(report)
+
+
 def test_rule_hit_status_enum():
     validate_rule_hit(
-        {"rule_id": "r1", "rule_version": "1", "status": "matched", "evidence_refs": []}
+        {
+            "rule_id": "r1",
+            "rule_version": "1",
+            "status": "matched",
+            "evidence_refs": ["metrics.value"],
+            "message": "value above threshold",
+        }
     )
     with pytest.raises(ContractError):
         validate_rule_hit(
-            {"rule_id": "r1", "rule_version": "1", "status": "maybe", "evidence_refs": []}
+            {
+                "rule_id": "r1",
+                "rule_version": "1",
+                "status": "maybe",
+                "evidence_refs": [],
+                "message": "unknown",
+            }
         )
+
+
+def test_rule_hit_requires_evidence_when_evaluated():
+    with pytest.raises(ContractError):
+        validate_rule_hit(
+            {
+                "rule_id": "r1",
+                "rule_version": "1",
+                "status": "matched",
+                "evidence_refs": [],
+                "message": "missing evidence",
+            }
+        )
+    validate_rule_hit(
+        {
+            "rule_id": "r1",
+            "rule_version": "1",
+            "status": "not_evaluated",
+            "evidence_refs": [],
+            "message": "metric not available",
+        }
+    )
 
 
 def test_shape_matrix_is_content_addressed():

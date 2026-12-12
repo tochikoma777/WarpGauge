@@ -39,6 +39,7 @@ REQUIRED_PATHS = [
     "docs/记录/验收报告/README.md",
     "docs/记录/验收报告/阶段-1-—-2026-12-11.md",
     "docs/记录/验收报告/阶段2-—-2026-12-11.md",
+    "docs/记录/验收报告/阶段3-—-2026-12-12.md",
     "CODEBUDDY.md",
     "README.md",
     "CONTRIBUTING.md",
