@@ -17,6 +17,10 @@ web/dist/
 # 本地产物与运行数据
 runs/
 artifacts/
+.coverage
+coverage.xml
+htmlcov/
+web/coverage/
 .env
 .env.*
 !.env.example
