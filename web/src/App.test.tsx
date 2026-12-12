@@ -248,6 +248,45 @@ describe("App", () => {
       "/views": { views: [] },
       "/charts": { charts: [pareto, roofline, lineage] },
       "/diagnosis": { diagnoses: [diagnosis] },
+      "/candidates": {
+        candidates: [
+          {
+            candidate_id: "1".repeat(64),
+            source_url: "https://example.invalid/flash-attention",
+            source_type: "github",
+            fixed_commit: "2".repeat(40),
+            license: "BSD-3-Clause",
+            retrieved_at: "2026-12-12T00:00:00Z",
+            hardware: "RTX 5090",
+            dtype: "fp16",
+            claimed_metrics: [],
+            gate_status: "rejected",
+            gate_reason: "binary wheel not available",
+            gate_decided_at: "2026-12-12T00:00:00Z",
+            gate_decided_by: "负责人",
+            visibility: "public",
+            extensions: {},
+          },
+        ],
+      },
+      "/builds": {
+        builds: [
+          {
+            build_artifact_id: "3".repeat(64),
+            candidate_id: "1".repeat(64),
+            impl_id: "4".repeat(64),
+            source_commit: "2".repeat(40),
+            builder_digest: "sha256:" + "5".repeat(64),
+            created_at: "2026-12-12T00:00:00Z",
+            status: "skipped",
+            build_mode: "binary",
+            artifact_hash: null,
+            reason: "no matching distribution",
+            visibility: "public",
+            candidate_gate_status: "rejected",
+          },
+        ],
+      },
       "/environment": {
         gpu: "RTX 5090",
         driver: "1",
@@ -279,6 +318,15 @@ describe("App", () => {
       container.querySelector('[data-testid="diagnostic-run-diag-failed"]')
         ?.textContent,
     ).toContain("boom");
+    expect(
+      container.querySelector('[data-testid="candidate-entry"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="candidate-gate-status"]')?.textContent,
+    ).toContain("binary wheel not available");
+    expect(
+      container.querySelector('[data-testid="build-entry"]')?.textContent,
+    ).toContain("no matching distribution");
 
     const drilldown = container.querySelector(
       '[data-testid="lineage-diagnosis-run-1"]',
@@ -322,6 +370,7 @@ describe("App", () => {
 
     const { container, root } = await renderApp();
     expect(container.querySelector('[data-testid="diagnosis-not-run"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="candidates-empty"]')).not.toBeNull();
     expect(container.textContent).toContain("warp-gauge diagnose");
     act(() => root.unmount());
   });

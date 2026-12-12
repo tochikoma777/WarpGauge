@@ -29,6 +29,8 @@ def test_candidate_card_requires_unreproduced_claims():
             "dtype": "fp16",
             "claimed_metrics": [{"name": "latency", "value": 1.0, "reproduction_status": "unreproduced"}],
             "gate_status": "pending",
+            "visibility": "public",
+            "extensions": {},
         },
         "candidate_id",
     )
@@ -42,11 +44,15 @@ def test_build_artifact_is_content_addressed():
     artifact = seal(
         {
             "build_artifact_id": "",
+            "candidate_id": "b" * 64,
             "impl_id": "a" * 64,
             "source_commit": "0" * 40,
-            "builder_digest": "docker:sha256:abc",
+            "builder_digest": "sha256:" + "d" * 64,
             "created_at": "2026-12-11T00:00:00Z",
             "status": "built",
+            "build_mode": "source",
+            "artifact_hash": "c" * 64,
+            "reason": None,
         },
         "build_artifact_id",
     )

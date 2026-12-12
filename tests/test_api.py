@@ -3,8 +3,16 @@ import json
 from fastapi.testclient import TestClient
 
 from warp_gauge.api import create_app
+from warp_gauge.canonical import content_id
 from warp_gauge.diagnosis import DiagnosticStore, build_report
 from warp_gauge.records import RecordStore, new_record
+from warp_gauge.retrieval import (
+    BuildStore,
+    CandidateStore,
+    GateDecisionStore,
+    seal_candidate,
+    seal_gate_decision,
+)
 
 HASH = "a" * 64
 
@@ -48,6 +56,43 @@ def make_record(*, visibility: str, rounds: int = 5, impl_id: str = HASH) -> dic
     )
 
 
+def make_candidate(*, visibility: str) -> dict:
+    return seal_candidate(
+        {
+            "source_url": f"https://example.invalid/{visibility}",
+            "source_type": "github",
+            "fixed_commit": "a" * 40,
+            "license": "Apache-2.0",
+            "retrieved_at": "2026-12-12T00:00:00Z",
+            "hardware": "RTX 5060",
+            "dtype": "fp16",
+            "claimed_metrics": [],
+            "gate_status": "pending",
+            "visibility": visibility,
+            "extensions": {"adapter_version": "triton_attention_fwd@1"},
+        }
+    )
+
+
+def make_build(candidate: dict) -> dict:
+    payload = {
+        "build_artifact_id": "0" * 64,
+        "candidate_id": candidate["candidate_id"],
+        "impl_id": "a" * 64,
+        "source_commit": "a" * 40,
+        "builder_digest": "sha256:" + "b" * 64,
+        "created_at": "2026-12-12T00:00:00Z",
+        "status": "built",
+        "build_mode": "source",
+        "artifact_hash": "c" * 64,
+        "reason": None,
+    }
+    payload["build_artifact_id"] = content_id(
+        {key: value for key, value in payload.items() if key != "build_artifact_id"}
+    )
+    return payload
+
+
 def build_client(tmp_path):
     store = RecordStore(tmp_path)
     public = make_record(visibility="public", impl_id="a" * 64)
@@ -88,6 +133,33 @@ def build_client(tmp_path):
         + "\n",
         encoding="utf-8",
     )
+    candidates = CandidateStore(tmp_path)
+    decisions = GateDecisionStore(tmp_path)
+    builds = BuildStore(tmp_path)
+    public_candidate = make_candidate(visibility="public")
+    private_candidate = make_candidate(visibility="private")
+    candidates.append(public_candidate)
+    candidates.append(private_candidate)
+    decisions.append(
+        seal_gate_decision(
+            candidate_id=public_candidate["candidate_id"],
+            decision="approved",
+            reason=None,
+            decided_at="2026-12-12T00:00:00Z",
+            decided_by="负责人",
+        )
+    )
+    decisions.append(
+        seal_gate_decision(
+            candidate_id=private_candidate["candidate_id"],
+            decision="rejected",
+            reason="private review rejected",
+            decided_at="2026-12-12T00:00:00Z",
+            decided_by="负责人",
+        )
+    )
+    builds.append(make_build(public_candidate))
+    builds.append(make_build(private_candidate))
     return TestClient(create_app(tmp_path)), public, private
 
 
@@ -279,3 +351,48 @@ def test_hidden_diagnosis_is_404(tmp_path):
         ).status_code
         == 200
     )
+
+
+def test_candidate_listing_and_visibility(tmp_path):
+    client, _, _ = build_client(tmp_path)
+    public_payload = client.get("/candidates").json()
+    assert public_payload["count"] == 1
+    entry = public_payload["candidates"][0]
+    assert entry["visibility"] == "public"
+    assert entry["gate_status"] == "approved"
+    assert entry["gate_decided_by"] == "负责人"
+
+    all_payload = client.get(
+        "/candidates", params={"include_private": "true"}
+    ).json()
+    assert all_payload["count"] == 2
+    private_entry = next(item for item in all_payload["candidates"] if item["visibility"] == "private")
+    assert private_entry["gate_status"] == "rejected"
+    assert private_entry["gate_reason"] == "private review rejected"
+    assert client.get(f"/candidates/{private_entry['candidate_id']}").status_code == 404
+    assert (
+        client.get(
+            f"/candidates/{private_entry['candidate_id']}",
+            params={"include_private": "true"},
+        ).status_code
+        == 200
+    )
+    assert client.get("/candidates/" + "0" * 64).status_code == 404
+
+
+def test_build_listing_and_visibility(tmp_path):
+    client, _, _ = build_client(tmp_path)
+    public_payload = client.get("/builds").json()
+    assert public_payload["count"] == 1
+    entry = public_payload["builds"][0]
+    assert entry["status"] == "built"
+    assert entry["visibility"] == "public"
+    assert entry["candidate_gate_status"] == "approved"
+    assert client.get(f"/builds/{entry['build_artifact_id']}").status_code == 200
+
+    all_payload = client.get("/builds", params={"include_private": "true"}).json()
+    assert all_payload["count"] == 2
+    private_entry = next(item for item in all_payload["builds"] if item["visibility"] == "private")
+    assert private_entry["candidate_gate_status"] == "rejected"
+    assert client.get(f"/builds/{private_entry['build_artifact_id']}").status_code == 404
+    assert client.get("/builds/" + "0" * 64).status_code == 404
