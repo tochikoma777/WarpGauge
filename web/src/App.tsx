@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ChartRenderer } from "./charts";
 import { formatCi, formatMs, formatWatermark, shortHash } from "./format";
 import type {
+  BuildArtifact,
+  Candidate,
   ChartSpec,
   Diagnosis,
   Environment,
@@ -32,6 +34,8 @@ export default function App() {
   const [views, setViews] = useState<ViewMetric[]>([]);
   const [charts, setCharts] = useState<ChartSpec<unknown>[]>([]);
   const [diagnoses, setDiagnoses] = useState<Diagnosis[]>([]);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [builds, setBuilds] = useState<BuildArtifact[]>([]);
   const [environment, setEnvironment] = useState<Environment | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,15 +48,33 @@ export default function App() {
       getJson<{ diagnoses: Diagnosis[] }>("/diagnosis").catch(() => ({
         diagnoses: [],
       })),
+      getJson<{ candidates: Candidate[] }>("/candidates").catch(() => ({
+        candidates: [],
+      })),
+      getJson<{ builds: BuildArtifact[] }>("/builds").catch(() => ({
+        builds: [],
+      })),
       getJson<Environment>("/environment").catch(() => null),
     ])
-      .then(([runPayload, viewPayload, chartPayload, diagnosisPayload, env]) => {
-        setRuns(runPayload.runs);
-        setViews(viewPayload.views);
-        setCharts(chartPayload.charts);
-        setDiagnoses(diagnosisPayload.diagnoses);
-        setEnvironment(env);
-      })
+      .then(
+        ([
+          runPayload,
+          viewPayload,
+          chartPayload,
+          diagnosisPayload,
+          candidatePayload,
+          buildPayload,
+          env,
+        ]) => {
+          setRuns(runPayload.runs);
+          setViews(viewPayload.views);
+          setCharts(chartPayload.charts);
+          setDiagnoses(diagnosisPayload.diagnoses);
+          setCandidates(candidatePayload.candidates);
+          setBuilds(buildPayload.builds);
+          setEnvironment(env);
+        },
+      )
       .catch((reason: Error) => setError(reason.message));
   }, []);
 
@@ -83,6 +105,16 @@ export default function App() {
     }
     return mapping;
   }, [views]);
+
+  const buildsByCandidate = useMemo(() => {
+    const mapping = new Map<string, BuildArtifact[]>();
+    for (const build of builds) {
+      const items = mapping.get(build.candidate_id) ?? [];
+      items.push(build);
+      mapping.set(build.candidate_id, items);
+    }
+    return mapping;
+  }, [builds]);
 
   const visibleDiagnoses = useMemo(() => {
     if (!selectedRunId) {
@@ -123,6 +155,79 @@ export default function App() {
           暂无运行记录：先执行 warp-gauge run。
         </p>
       ) : null}
+
+      <section className="candidates" data-testid="candidate-panel">
+        <h2>候选与构建</h2>
+        <p className="note">
+          候选必须经人工闸门 approved 才能构建；作者声称值只作元数据并标「未复现」，不进入结论。
+        </p>
+        {candidates.length === 0 ? (
+          <p className="empty" data-testid="candidates-empty">
+            候选与构建：not_run；先执行 warp-gauge candidate submit。
+          </p>
+        ) : (
+          <div className="diagnosis-list">
+            {candidates.map((candidate) => {
+              const candidateBuilds =
+                buildsByCandidate.get(candidate.candidate_id) ?? [];
+              return (
+                <article
+                  key={candidate.candidate_id}
+                  className="diagnosis-entry"
+                  data-testid="candidate-entry"
+                >
+                  <h3>
+                    {candidate.source_type} · {shortHash(candidate.candidate_id)}
+                  </h3>
+                  <p className="note">{candidate.source_url}</p>
+                  <p className="sub">
+                    许可证 {candidate.license} · commit{" "}
+                    {shortHash(candidate.fixed_commit)} · {candidate.hardware} ·{" "}
+                    {candidate.dtype} · {candidate.visibility}
+                  </p>
+                  <p
+                    className={
+                      candidate.gate_status === "approved"
+                        ? "good"
+                        : candidate.gate_status === "rejected"
+                          ? "bad"
+                          : "note"
+                    }
+                    data-testid="candidate-gate-status"
+                  >
+                    闸门：{candidate.gate_status}
+                    {candidate.gate_reason ? ` · ${candidate.gate_reason}` : ""}
+                  </p>
+                  {candidateBuilds.length === 0 ? (
+                    <p className="empty" data-testid="candidate-build-not-run">
+                      构建：not_run
+                    </p>
+                  ) : (
+                    <ul className="rule-hits">
+                      {candidateBuilds.map((build) => (
+                        <li
+                          key={build.build_artifact_id}
+                          className={`rule-hit ${build.status}`}
+                          data-testid="build-entry"
+                        >
+                          <strong>构建 {build.status}</strong>{" "}
+                          <span>{build.build_mode}</span>
+                          <div>
+                            {build.reason ??
+                              (build.artifact_hash
+                                ? `产物 ${shortHash(build.artifact_hash)}`
+                                : "—")}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {hasData ? (
         <section className="charts" aria-label="图表">

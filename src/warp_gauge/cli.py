@@ -25,9 +25,16 @@ from .diagnosis import (
     run_class_for,
 )
 from .environment import probe_environment
+from .errors import ContractError
 from .manifest import implementation_id
 from .measure import attention_warm_v1, run_session
 from .records import ArtifactStore, RecordStore, new_record, now_rfc3339, uuid7
+from .retrieval import (
+    RetrievalStore,
+    build_candidate,
+    built_manifest,
+    load_candidate_file,
+)
 
 DEFAULT_DATA = Path("tmp/runs")
 
@@ -105,6 +112,24 @@ def _shape(shape_id: str) -> dict[str, Any]:
     raise SystemExit(f"unknown shape_id: {shape_id} (expected one of {[s['shape_id'] for s in SHAPES]})")
 
 
+def _adapter_from_build(data_dir: Path, build_artifact_id: str) -> dict[str, Any]:
+    store = RetrievalStore(data_dir)
+    build = store.builds.get(build_artifact_id)
+    if build is None:
+        raise SystemExit(f"unknown build artifact: {build_artifact_id}")
+    if build["status"] != "built":
+        raise SystemExit(f"build artifact {build_artifact_id} has status {build['status']}")
+    manifest = built_manifest(data_dir, build_artifact_id)
+    candidate_id = manifest.get("extensions", {}).get("candidate_id")
+    if candidate_id and store.decisions.status(candidate_id) != "approved":
+        raise SystemExit(f"candidate {candidate_id} is not approved for measurement")
+    return {
+        "manifest": manifest,
+        "invoke": adapter_invoke(manifest["adapter_version"]),
+        "adapter_version": manifest["adapter_version"],
+    }
+
+
 def command_run(args: argparse.Namespace) -> int:
     recipe = _load_recipe(Path(args.recipe))
     shape = _shape(recipe["shape_id"])
@@ -117,6 +142,8 @@ def command_run(args: argparse.Namespace) -> int:
         if requested
         else list(ADAPTERS)
     )
+    if args.build_artifact:
+        adapters = [_adapter_from_build(Path(args.data), args.build_artifact)]
     if not adapters:
         raise SystemExit("no matching adapters")
     if not args.no_gate:
@@ -526,6 +553,70 @@ def command_diagnose(args: argparse.Namespace) -> int:
     return 0
 
 
+def _contract_error(exc: ContractError) -> int:
+    print(
+        json.dumps({"error": exc.to_dict()}, ensure_ascii=False, indent=2),
+        file=sys.stderr,
+    )
+    return 2
+
+
+def command_candidate(args: argparse.Namespace) -> int:
+    store = RetrievalStore(Path(args.data))
+    try:
+        if args.candidate_command == "submit":
+            card, created = store.submit(load_candidate_file(Path(args.file)))
+            print(
+                json.dumps(
+                    {
+                        "candidate": card,
+                        "gate_status": store.decisions.status(card["candidate_id"]),
+                        "created": created,
+                        "path": str(store.candidates.path),
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        else:
+            decision, created = store.decide(
+                args.candidate_id,
+                decision=args.decision,
+                reason=args.reason,
+                decided_by=args.by,
+            )
+            print(
+                json.dumps(
+                    {
+                        "decision": decision,
+                        "gate_status": store.decisions.status(decision["candidate_id"]),
+                        "created": created,
+                        "path": str(store.decisions.path),
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+    except ContractError as exc:
+        return _contract_error(exc)
+    return 0
+
+
+def command_build(args: argparse.Namespace) -> int:
+    try:
+        build = build_candidate(Path(args.data), args.candidate_id)
+        output: dict[str, Any] = dict(build)
+        if build["status"] == "built":
+            output["manifest_impl_id"] = implementation_id(
+                built_manifest(Path(args.data), build["build_artifact_id"])
+            )
+        output["path"] = str(Path(args.data) / "builds.jsonl")
+        print(json.dumps(output, ensure_ascii=False, indent=2))
+    except ContractError as exc:
+        return _contract_error(exc)
+    return 0
+
+
 def command_serve(args: argparse.Namespace) -> int:
     import uvicorn
 
@@ -548,11 +639,43 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--recipe", required=True)
     run.add_argument("--data", default=str(DEFAULT_DATA))
     run.add_argument(
+        "--build-artifact",
+        default=None,
+        help="measure only the candidate recorded by this BuildArtifact",
+    )
+    run.add_argument(
         "--no-gate",
         action="store_true",
         help="rejected: the correctness gate cannot be skipped",
     )
     run.set_defaults(func=command_run)
+
+    candidate = sub.add_parser(
+        "candidate", help="submit a CandidateCard or record a human gate decision"
+    )
+    candidate_sub = candidate.add_subparsers(
+        dest="candidate_command", required=True
+    )
+    candidate_submit = candidate_sub.add_parser("submit")
+    candidate_submit.add_argument("--file", required=True)
+    candidate_submit.add_argument("--data", default=str(DEFAULT_DATA))
+    candidate_submit.set_defaults(func=command_candidate)
+    candidate_decide = candidate_sub.add_parser("decide")
+    candidate_decide.add_argument("--candidate-id", required=True)
+    candidate_decide.add_argument(
+        "--decision", choices=["pending", "approved", "rejected"], required=True
+    )
+    candidate_decide.add_argument("--reason", default=None)
+    candidate_decide.add_argument("--by", required=True)
+    candidate_decide.add_argument("--data", default=str(DEFAULT_DATA))
+    candidate_decide.set_defaults(func=command_candidate)
+
+    build = sub.add_parser(
+        "build", help="isolated build for an approved candidate"
+    )
+    build.add_argument("--candidate-id", required=True)
+    build.add_argument("--data", default=str(DEFAULT_DATA))
+    build.set_defaults(func=command_build)
 
     diagnose = sub.add_parser(
         "diagnose", help="record a timeline / profiling diagnostic run"

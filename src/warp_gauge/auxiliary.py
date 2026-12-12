@@ -84,16 +84,33 @@ CANDIDATE_FIELDS = {
     "claimed_metrics",
     "gate_status",
 }
+CANDIDATE_OPTIONAL_FIELDS = {"visibility", "extensions"}
+CANDIDATE_GATE_STATUSES = {"pending", "approved", "rejected"}
+VISIBILITIES = {"public", "private", "closed"}
 
 
-def validate_candidate_card(payload: dict[str, Any]) -> dict[str, Any]:
+def normalize_candidate_card(payload: dict[str, Any]) -> dict[str, Any]:
     payload = _object(payload, "candidate_card")
-    _fields(payload, CANDIDATE_FIELDS, "candidate_card")
-    _hash(payload["candidate_id"], "candidate_id")
+    allowed = CANDIDATE_FIELDS | CANDIDATE_OPTIONAL_FIELDS
+    unknown = set(payload) - allowed
+    if unknown:
+        _fail("candidate_card", f"unknown field(s): {sorted(unknown)}")
+    missing = CANDIDATE_FIELDS - set(payload)
+    if missing:
+        _fail("candidate_card", f"missing field(s): {sorted(missing)}")
+    normalized = dict(payload)
+    normalized.setdefault("visibility", "public")
+    normalized.setdefault("extensions", {})
     for field in ("source_url", "source_type", "fixed_commit", "retrieved_at", "hardware", "dtype", "gate_status"):
-        _string(payload[field], field)
-    _string(payload["license"], "license")
-    metrics = payload["claimed_metrics"]
+        _string(normalized[field], field)
+    _string(normalized["license"], "license")
+    if normalized["gate_status"] not in CANDIDATE_GATE_STATUSES:
+        _fail("gate_status", "expected pending / approved / rejected")
+    if normalized["visibility"] not in VISIBILITIES:
+        _fail("visibility", "expected public / private / closed")
+    if not isinstance(normalized["extensions"], dict):
+        _fail("extensions", "expected object")
+    metrics = normalized["claimed_metrics"]
     if not isinstance(metrics, list):
         _fail("claimed_metrics", "expected array")
     for index, metric in enumerate(metrics):
@@ -103,18 +120,67 @@ def validate_candidate_card(payload: dict[str, Any]) -> dict[str, Any]:
                 f"claimed_metrics[{index}].reproduction_status",
                 "author claims must be marked unreproduced",
             )
-    if payload["candidate_id"] != _content_id(payload, "candidate_id"):
+    _finite(normalized["extensions"], "extensions")
+    return normalized
+
+
+def validate_candidate_card(payload: dict[str, Any]) -> dict[str, Any]:
+    normalized = normalize_candidate_card(payload)
+    _hash(normalized["candidate_id"], "candidate_id")
+    if normalized["candidate_id"] != _content_id(normalized, "candidate_id"):
         raise ContractError("hash_mismatch", "candidate_id", "does not match content")
+    return normalized
+
+
+
+GATE_DECISION_FIELDS = {
+    "decision_id",
+    "candidate_id",
+    "decision",
+    "reason",
+    "decided_at",
+    "decided_by",
+}
+GATE_DECISIONS = {"pending", "approved", "rejected"}
+
+
+def normalize_gate_decision(payload: dict[str, Any]) -> dict[str, Any]:
+    payload = _object(payload, "gate_decision")
+    _fields(payload, GATE_DECISION_FIELDS, "gate_decision")
+    _hash(payload["candidate_id"], "candidate_id")
+    if payload["decision"] not in GATE_DECISIONS:
+        _fail("decision", "expected pending / approved / rejected")
+    _string(payload["decided_at"], "decided_at")
+    _string(payload["decided_by"], "decided_by")
+    if payload["decision"] == "rejected":
+        _string(payload["reason"], "reason")
+    else:
+        if payload["reason"] is not None:
+            _fail("reason", "approved / pending decisions must have null reason")
+        _string(payload["reason"], "reason", nullable=True)
     return payload
+
+
+def validate_gate_decision(payload: dict[str, Any]) -> dict[str, Any]:
+    payload = normalize_gate_decision(payload)
+    _hash(payload["decision_id"], "decision_id")
+    if payload["decision_id"] != _content_id(payload, "decision_id"):
+        raise ContractError("hash_mismatch", "decision_id", "does not match content")
+    return payload
+
 
 
 BUILD_FIELDS = {
     "build_artifact_id",
+    "candidate_id",
     "impl_id",
     "source_commit",
     "builder_digest",
     "created_at",
     "status",
+    "build_mode",
+    "artifact_hash",
+    "reason",
 }
 
 
@@ -122,15 +188,27 @@ def validate_build_artifact(payload: dict[str, Any]) -> dict[str, Any]:
     payload = _object(payload, "build_artifact")
     _fields(payload, BUILD_FIELDS, "build_artifact")
     _hash(payload["build_artifact_id"], "build_artifact_id")
+    _hash(payload["candidate_id"], "candidate_id")
     _hash(payload["impl_id"], "impl_id")
     _string(payload["source_commit"], "source_commit", nullable=True)
     _string(payload["builder_digest"], "builder_digest")
     _string(payload["created_at"], "created_at")
     if payload["status"] not in {"built", "failed", "skipped"}:
         _fail("status", "expected built / failed / skipped")
+    if payload["build_mode"] not in {"source", "binary"}:
+        _fail("build_mode", "expected source / binary")
+    if payload["status"] == "built":
+        _hash(payload["artifact_hash"], "artifact_hash")
+        if payload["reason"] is not None:
+            _fail("reason", "built artifacts must have null reason")
+    else:
+        if payload["artifact_hash"] is not None:
+            _fail("artifact_hash", "failed / skipped artifacts must have null artifact_hash")
+        _string(payload["reason"], "reason")
     if payload["build_artifact_id"] != _content_id(payload, "build_artifact_id"):
         raise ContractError("hash_mismatch", "build_artifact_id", "does not match content")
     return payload
+
 
 
 DIAGNOSTIC_FIELDS = {

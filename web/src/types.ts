@@ -174,6 +174,48 @@ export type Run = {
   visibility: string;
 };
 
+export type ClaimedMetric = {
+  name?: string;
+  value?: number | string;
+  reproduction_status: "unreproduced";
+  [key: string]: unknown;
+};
+
+export type GateStatus = "pending" | "approved" | "rejected";
+
+export type Candidate = {
+  candidate_id: string;
+  source_url: string;
+  source_type: string;
+  fixed_commit: string;
+  license: string;
+  retrieved_at: string;
+  hardware: string;
+  dtype: string;
+  claimed_metrics: ClaimedMetric[];
+  gate_status: GateStatus;
+  gate_reason: string | null;
+  gate_decided_at: string | null;
+  gate_decided_by: string | null;
+  visibility: Visibility;
+  extensions: Record<string, unknown>;
+};
+
+export type BuildArtifact = {
+  build_artifact_id: string;
+  candidate_id: string;
+  impl_id: string;
+  source_commit: string | null;
+  builder_digest: string;
+  created_at: string;
+  status: "built" | "failed" | "skipped";
+  build_mode: "source" | "binary";
+  artifact_hash: string | null;
+  reason: string | null;
+  visibility: Visibility;
+  candidate_gate_status: GateStatus;
+};
+
 export type RuleHit = {
   rule_id: string;
   rule_version: string;

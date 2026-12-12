@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .charts import build_charts
 from .diagnosis import DiagnosticStore
 from .records import RecordStore
+from .retrieval import BuildStore, CandidateStore, GateDecisionStore
 from .views import derive_latency_metric, validate_view_metric
 
 
@@ -46,6 +47,9 @@ def create_app(data_dir: Path | str) -> FastAPI:
     root = Path(data_dir)
     store = RecordStore(root)
     diagnostics = DiagnosticStore(root)
+    candidates = CandidateStore(root)
+    gate_decisions = GateDecisionStore(root)
+    builds = BuildStore(root)
     manifests_path = root / "manifests.jsonl"
 
     app = FastAPI(title="WarpGauge", version="0.1.0")
@@ -109,6 +113,37 @@ def create_app(data_dir: Path | str) -> FastAPI:
                 continue
             entries.append(entry)
         return entries
+
+    def candidate_entry(card: dict[str, Any]) -> dict[str, Any]:
+        latest = gate_decisions.latest(card["candidate_id"])
+        return {
+            **card,
+            "gate_status": latest["decision"] if latest else "pending",
+            "gate_reason": latest["reason"] if latest else None,
+            "gate_decided_at": latest["decided_at"] if latest else None,
+            "gate_decided_by": latest["decided_by"] if latest else None,
+        }
+
+    def candidate_visible(card: dict[str, Any], include_private: bool) -> bool:
+        return include_private or card.get("visibility", "public") not in {
+            "private",
+            "closed",
+        }
+
+    def build_entry(build: dict[str, Any]) -> dict[str, Any]:
+        card = candidates.get(build["candidate_id"])
+        visibility = card.get("visibility", "public") if card else "closed"
+        return {
+            **build,
+            "visibility": visibility,
+            "candidate_gate_status": gate_decisions.status(build["candidate_id"]),
+        }
+
+    def build_visible(build: dict[str, Any], include_private: bool) -> bool:
+        return include_private or build_entry(build)["visibility"] not in {
+            "private",
+            "closed",
+        }
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -196,6 +231,42 @@ def create_app(data_dir: Path | str) -> FastAPI:
         if entry is None:
             raise HTTPException(status_code=404, detail="diagnosis not found")
         return entry
+
+    @app.get("/candidates")
+    def list_candidates(include_private: bool = Query(False)) -> dict[str, Any]:
+        items = [
+            candidate_entry(card)
+            for card in candidates.all()
+            if candidate_visible(card, include_private)
+        ]
+        return {"count": len(items), "candidates": items}
+
+    @app.get("/candidates/{candidate_id}")
+    def get_candidate(
+        candidate_id: str, include_private: bool = Query(False)
+    ) -> dict[str, Any]:
+        card = candidates.get(candidate_id)
+        if card is None or not candidate_visible(card, include_private):
+            raise HTTPException(status_code=404, detail="candidate not found")
+        return candidate_entry(card)
+
+    @app.get("/builds")
+    def list_builds(include_private: bool = Query(False)) -> dict[str, Any]:
+        items = [
+            build_entry(build)
+            for build in builds.all()
+            if build_visible(build, include_private)
+        ]
+        return {"count": len(items), "builds": items}
+
+    @app.get("/builds/{build_artifact_id}")
+    def get_build(
+        build_artifact_id: str, include_private: bool = Query(False)
+    ) -> dict[str, Any]:
+        build = builds.get(build_artifact_id)
+        if build is None or not build_visible(build, include_private):
+            raise HTTPException(status_code=404, detail="build not found")
+        return build_entry(build)
 
     @app.get("/manifests")
     def list_manifests(include_private: bool = Query(False)) -> dict[str, Any]:
