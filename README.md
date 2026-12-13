@@ -3,7 +3,7 @@
 **A Trustworthy LLM Kernel Lab** — 面向大模型算子的可信实验台。
 
 > **文件名**：README.md（固定，不带版本号）
-> **当前版本**：v0.8 · **对应 tag**：`v0.3.0` · **生成日期**：2026-12-12
+> **当前版本**：v0.10 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-12
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么安装、怎么跑、怎么贡献
@@ -22,12 +22,14 @@
 
 ## 当前状态
 
-**阶段 3 已收尾（tag `v0.3.0`）；阶段 4 检索更新闭环任务卡已写，待 `/start`。** 当前可运行：文档校验、正确性门禁、`attention_warm_v1` 计时、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出，以及 `cuda_events` timeline 诊断、`DiagnosticReport` / `RuleHit`、`/diagnosis` 与前端下钻。
+**阶段 4 已收尾（tag `v0.4.0`）；阶段 5 扩展组件任务卡已写，待负责人确认首个组件后 `/start`。** 当前可运行：文档校验、正确性门禁、`attention_warm_v1` 计时、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出，`cuda_events` timeline 诊断、`DiagnosticReport` / `RuleHit`、`/diagnosis` 与前端下钻，以及候选卡 / 人工闸门 / 隔离构建 / `BuildArtifact`、`/candidates` `/builds` 与前端候选区。
 
+- 阶段 4 候选：FlashAttention 固定 commit `b4a674a` 因 py311/cu128 无二进制 wheel 被人工拒绝；本地 Triton 固定 commit `fc26be9` 被批准，构建产物 `34d9f5c5…` 完成后通过门禁并入库（500 样本 / 5 轮，中位 0.08496 ms）。
 - 阶段 2 实测：4 个会话 × 2 实现 × 500 样本 / 5 轮；覆盖 2 个日历日期（2026-12-11 ×3、2026-12-12 ×1），稳定性 `available`（反转率 0、Spearman/Kendall 1.0）。
 - 阶段 3 诊断：1 条真实 `cuda_events` timeline（100 样本，warmup 25）；`kernel_time_share=0.8940`、`launch_overhead=0.018165 ms/iteration`，两条规则均命中。`nsys` / `ncu` 在代码验收时未安装，报告记 `not_available + reason`；此后已在本机用户目录补装 Nsight Systems `2026.6.1` / Nsight Compute `2025.3.1`，Windows 计数器权限已开启，`ncu` 已取得真实 kernel 指标；代码尚未自动接入 Nsight 报告。
-- 代码 tag：`v0.3.0`（阶段 3，代码/测试提交 `6198f3e`）；阶段 4 预期 `v0.4.0`。
-- 平台命令：`warp-gauge probe` / `run` / `diagnose` / `serve` 已可用；`/diagnosis` 为阶段 3 新增只读接口。
+- 代码 tag：`v0.4.0`（阶段 4，代码/测试提交 `f7a8a3a` / `fc26be9`）；`v0.3.0` 为阶段 3。
+- 平台命令：`warp-gauge probe` / `run` / `diagnose` / `serve` / `candidate` / `build` 已可用；`/candidates` `/builds` 为阶段 4 新增只读接口。
+
 
 ## 五分钟上手
 
@@ -59,6 +61,12 @@ python3.11 -m venv .venv
 
 # 8. 只读 API（127.0.0.1:8000）
 .venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000
+
+# 9. 候选 → 人工闸门 → 隔离构建 → 只测量该构建
+.venv/bin/warp-gauge candidate submit --file <candidate.json> --data tmp/runs
+.venv/bin/warp-gauge candidate decide --candidate-id <id> --decision approved --by <name> --data tmp/runs
+.venv/bin/warp-gauge build --candidate-id <id> --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs --build-artifact <build_id>
 ```
 
 前端（确保 `node --version` 为 20.x）：
@@ -126,11 +134,26 @@ npm --prefix web run dev -- --host 127.0.0.1
 
 > 上表是阶段 3 代码验收时的状态（当时 `nsys` / `ncu` 未安装）。之后已在当前 WSL 用户目录补装 Nsight Systems `2026.6.1` 与 Nsight Compute `2025.3.1`，`ncu` 已实测 `_attention_fwd`（Duration 122.02 us、Achieved Occupancy 8.33%）；安装路径、Windows 权限步骤与口径差异见 `docs/记录/数据源手册.md` §3.3。`warp-gauge diagnose` 尚未自动调用/解析 Nsight 报告。
 
+## 候选与构建
+
+阶段 4 把候选接入做成可审计链路：`CandidateCard` 记录来源、固定 commit、许可、硬件、dtype 与声称值（强制标「未复现」）；`GateDecision` 记录人工 `approved` / `rejected`（拒绝写原因）；`build` 只接受 approved 候选，按固定 commit 取源码快照、记录产物 hash 与 builder digest，并在临时目录执行一次 kernel 验证；`run --build-artifact` 只测量该构建的最终 manifest，仍走完整正确性门禁。
+
+阶段 4 真实证据（2026-12-12，RTX 5060 Laptop 8GB）：
+
+| 候选 | 固定 commit | 闸门 | 结果 |
+|---|---|---|---|
+| FlashAttention | `b4a674a` | `rejected` | py311/cu128 `pip download --only-binary=:all: flash-attn==2.8.3.post2` 返回 `No matching distribution`；日志保留 |
+| 本地 Triton | `fc26be9` | `approved` | 构建 `34d9f5c5…`；`run_id=01a26afc-131d-7b3b-a53a-002f590f5804`，500 样本 / 5 轮，中位 0.08496 ms |
+
+> 构建成功不等于测量通过；候选 / 闸门 / 构建记录分列，作者声称值不进入结论。私有 / 闭源候选不进入公开检索与公开导出。
+
 ## 面板 / 可视化
 
 阶段 2 前端位于 `web/`：读取 `/runs`、`/views`、`/charts`、`/diagnosis`、`/environment`，展示速度 × 正确性 Pareto、逐实现对比（IQR / 95% CI / 误差棒）、shape×dtype 热力、测量血缘、趋势稳定性；每图绑定问句、显示测量条件水印与失败点，可导出单图 SVG（公开导出过滤 private / closed）。roofline 在峰值带宽未获得时显示 `not_available + reason`，不编造 SOL。
 
 阶段 3 诊断区读取 `/diagnosis`：展示工具、窗口、规则命中、证据引用与归因文本；工具缺失显示 `not_available + reason`，没有诊断记录显示 `not_run`；从血缘图和运行表的「下钻」按 `run_id` 过滤。timeline / profiling 数字只在诊断区展示，不进入验收对比图。
+
+阶段 4 候选区读取 `/candidates`、`/builds`：展示来源、许可、固定 commit、可见性、闸门状态与拒绝原因、构建状态与原因；`not_run` / `rejected` / `skipped` 空态可见。候选区不进入 SVG 导出。
 
 ## 加一个方法 / 扩展
 
@@ -150,7 +173,12 @@ npm --prefix web run dev -- --host 127.0.0.1
 | 单会话真实运行 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json` |
 | 诊断运行（timeline） | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --parent-run <run_id> --tool cuda_events` |
 | 诊断工具探测 | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --parent-run <run_id> --tool nsys` / `--tool ncu` |
+| 提交候选卡 | `.venv/bin/warp-gauge candidate submit --file <candidate.json> --data tmp/runs` |
+| 记录闸门决定 | `.venv/bin/warp-gauge candidate decide --candidate-id <id> --decision approved --by <name> --data tmp/runs`（`rejected` 加 `--reason`） |
+| 隔离构建（仅 approved） | `.venv/bin/warp-gauge build --candidate-id <id> --data tmp/runs` |
+| 只测量构建产物 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs --build-artifact <build_id>` |
 | 只读 API | `.venv/bin/warp-gauge serve --data tmp/runs` |
+| 候选 / 构建 API | `curl 'http://127.0.0.1:8000/candidates?include_private=true'` / `curl 'http://127.0.0.1:8000/builds?include_private=true'` |
 | 图表 API | `curl 'http://127.0.0.1:8000/charts?include_private=true'` |
 | 诊断 API | `curl 'http://127.0.0.1:8000/diagnosis?include_private=true&rule_id=launch_overhead'` |
 | 前端测试 / 覆盖率 / 构建 | `npm --prefix web test -- --run` / `npm --prefix web run coverage` / `npm --prefix web run build` |
@@ -165,6 +193,8 @@ npm --prefix web run dev -- --host 127.0.0.1
 - 不做模型训练 / 微调；测的是算子实现，不是模型质量。
 - 不集成来源不明的实现；公开实现须有名来源、固定 commit 与许可登记。
 - 不把作者声称的性能值写进结论；声称值只作候选卡元数据并标「未复现」。
+- 不自动批准候选；拒绝必须写原因，构建必须由人工闸门 `approved` 解锁。
+- 不伪造固定 commit、构建产物 hash、builder digest 或安装成功；构建成功不等于测量通过。
 - 不把 4 会话 / 2 日期包装成跨机稳定性；跨机排名仍需独立证据。
 - 私有源码不进检索回路、不进公开导出报告；SVG 公开导出过滤 private / closed。
 - 默认零云端支出；确需云端 GPU 逐次向负责人申请。

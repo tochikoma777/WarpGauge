@@ -1,10 +1,34 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.6 · **对应 tag**：`v0.3.0` · **生成日期**：2026-12-12
+> **当前版本**：v0.8 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-12
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
+
+## [0.4.0] - 2026-12-12
+
+阶段 4 检索更新闭环。代码提交 `f7a8a3a` / 测试 `fc26be9`；验收报告 `docs/记录/验收报告/阶段4-—-2026-12-12.md`。
+
+### Added
+
+- `warp-gauge candidate submit` / `candidate decide`：CandidateCard@1 内容寻址与幂等；GateDecision@1 人工闸门，拒绝写原因，最新决定生效。
+- `warp-gauge build`：仅 approved 候选；固定 commit 源码快照、`artifact_hash`、`builder_digest`、临时目录 kernel 验证；失败 / 跳过写原因。
+- `warp-gauge run --build-artifact`：只测量构建产物的最终 manifest；`lineage.build_artifact_id` / `source_commit` 回填。
+- 只读 `/candidates`、`/builds` 及单项路由，沿用 `include_private` 与 404。
+- 前端候选区：来源、许可、固定 commit、闸门状态 / 拒绝原因、构建状态 / 原因、`not_run`。
+
+### Data
+
+- FlashAttention：`b4a674a`（BSD-3-Clause）；py311/cu128 无二进制 wheel，候选被人工拒绝，pip 日志保留。
+- 本地 Triton：`fc26be9`（Apache-2.0）；构建 `34d9f5c5…`，`run_id=01a26afc-131d-7b3b-a53a-002f590f5804`、`record_hash=08f95034…`、500 样本 / 5 轮、中位 0.08496 ms。
+- 测试：pytest 77 / vitest 11；覆盖率 78% / 64.17%。
+
+### Known limits
+
+- FlashAttention 未接入；源码构建未尝试。
+- 构建验证只执行一次 Triton kernel，不等于完整门禁；测量仍走 `run`。
+- 仍为单机证据；不声称跨机稳定性或排名。
 
 ## [0.3.0] - 2026-12-12
 

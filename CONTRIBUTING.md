@@ -1,7 +1,7 @@
 # 贡献指南
 
 > **文件名**：CONTRIBUTING.md（固定，不带版本号）
-> **当前版本**：v0.8 · **对应 tag**：`v0.3.0` · **生成日期**：2026-12-12
+> **当前版本**：v0.10 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-12
 > **维护方**：Agent · **上游文档**：执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么参与、提交规范是什么
@@ -46,6 +46,12 @@ python3.11 -m venv .venv
 .venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool cuda_events
 .venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000
 
+# 候选 → 人工闸门 → 隔离构建 → 只测量该构建
+.venv/bin/warp-gauge candidate submit --file <candidate.json> --data tmp/runs
+.venv/bin/warp-gauge candidate decide --candidate-id <id> --decision approved --by <name> --data tmp/runs
+.venv/bin/warp-gauge build --candidate-id <id> --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs --build-artifact <build_id>
+
 # 前端（Node 20）
 npm --prefix web ci
 npm --prefix web test -- --run
@@ -58,6 +64,9 @@ npm --prefix web run build
 ## 门禁
 
 - 测试全绿；文档校验通过。
+- 候选必须由人工闸门 `approved` 才能构建；拒绝必须写原因，不自动批准，不把 `pending` 当通过。
+- 不伪造固定 commit、构建产物 hash、builder digest 或安装成功；拒绝 / 失败 / 跳过记录保留且可见。
+- 构建成功不等于测量通过；仍须完整正确性门禁与真实 timing run。
 - 可视化改动必须有 DOM / 浏览器级断言，至少覆盖图表水印、失败点、空态与导出入口。
 - 图表不得截断坐标轴、省略误差棒、只画中位数或隐藏失败点；公开导出必须过滤 private / closed。
 - 稳定性不足必须写 `insufficient`，不得用单会话 / 单日期或估算补齐排序、相关性或 CI。
@@ -82,6 +91,9 @@ npm --prefix web run build
 目标契约（阶段 1 已实现最小版本）：**一个实现 = 一份 `ImplementationManifest` + 一份构建描述 + 一组冒烟输入 + 一个适配器入口**。
 
 - Manifest 必填：名称、组件、语言、可见性、许可、dtype / shape / 对齐约束、构建依赖、来源 URL、固定 commit、编译产物标识。
+- 候选入口：先提交 `CandidateCard`（声称值标 `unreproduced`），由人工闸门 `approved` 后执行 `build`；不得绕过闸门或伪造构建产物。
+- `BuildArtifact` 至少记录固定 commit、`builder_digest`、`artifact_hash`、`build_mode` 与构建状态；失败 / 跳过必须写原因。
+- `run --build-artifact` 只测量构建产物的最终 manifest；构建成功仍须通过正确性门禁。
 - 新增组件：枚举值 + 参考实现 + shape/dtype 矩阵 + 冒烟；不改测量与记录契约。
 - 契约变更视为破坏性变更，需迁移说明与契约测试。
 
