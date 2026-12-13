@@ -288,11 +288,21 @@ def _snapshot(root: Path, commit: str) -> tuple[bytes | None, str]:
     return result.stdout, ""
 
 
-def _verify_snapshot(snapshot: bytes) -> tuple[bool, str]:
+_BUILD_VERIFIERS = {
+    "triton_attention_fwd@1": ("triton_attention.py", "triton_attention", "attention"),
+    "triton_gemm@1": ("triton_gemm.py", "triton_gemm", "gemm"),
+}
+
+
+def _verify_snapshot(snapshot: bytes, adapter_version: str | None) -> tuple[bool, str]:
     if torch is None:
         return False, "torch is not installed; isolated build cannot be verified"
     if not torch.cuda.is_available():
         return False, "CUDA is not available; isolated build cannot be verified"
+    verifier = _BUILD_VERIFIERS.get(adapter_version or "")
+    if verifier is None:
+        return False, f"no build verifier for adapter_version: {adapter_version}"
+    module_name, function_name, kind = verifier
     with tempfile.TemporaryDirectory(prefix="warp-gauge-build-") as tmp:
         with tarfile.open(fileobj=io.BytesIO(snapshot), mode="r:gz") as archive:
             for member in archive.getmembers():
@@ -300,21 +310,28 @@ def _verify_snapshot(snapshot: bytes) -> tuple[bool, str]:
                 if path.is_absolute() or ".." in path.parts:
                     return False, f"unsafe archive member: {member.name}"
             archive.extractall(tmp)
-        module_path = Path(tmp) / "src" / "warp_gauge" / "adapters" / "triton_attention.py"
+        module_path = Path(tmp) / "src" / "warp_gauge" / "adapters" / module_name
         if not module_path.exists():
-            return False, "snapshot does not contain adapters/triton_attention.py"
+            return False, f"snapshot does not contain adapters/{module_name}"
         try:
             spec = importlib.util.spec_from_file_location(
-                "warp_gauge_built_triton_attention", module_path
+                f"warp_gauge_built_{function_name}", module_path
             )
             if spec is None or spec.loader is None:
                 return False, "could not load the snapshot module"
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            q = torch.randn(1, 1, 4, 64, device="cuda", dtype=torch.float16)
-            out = module.triton_attention(q, q, q, causal=False)
+            if kind == "attention":
+                q = torch.randn(1, 1, 4, 64, device="cuda", dtype=torch.float16)
+                out = module.triton_attention(q, q, q, causal=False)
+                expected = q.shape
+            else:
+                a = torch.randn(32, 32, device="cuda", dtype=torch.float16)
+                b = torch.randn(32, 32, device="cuda", dtype=torch.float16)
+                out = module.triton_gemm(a, b)
+                expected = (32, 32)
             torch.cuda.synchronize()
-            if out.shape != q.shape:
+            if out.shape != expected:
                 return False, f"unexpected output shape: {tuple(out.shape)}"
             if not bool(torch.isfinite(out).all()):
                 return False, "built kernel produced non-finite output"
@@ -420,7 +437,9 @@ def build_candidate(root: Path | str, candidate_id: str) -> dict[str, Any]:
         store.builds.append(build)
         return build
 
-    verified, detail = _verify_snapshot(snapshot)
+    verified, detail = _verify_snapshot(
+        snapshot, candidate.get("extensions", {}).get("adapter_version")
+    )
     artifact_hash = sha256_hex(snapshot) if verified else None
     build = _build_record(
         candidate_id=candidate_id,

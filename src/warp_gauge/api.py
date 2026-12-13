@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from .charts import build_charts
+from .components import COMPONENTS
 from .diagnosis import DiagnosticStore
 from .records import RecordStore
 from .retrieval import BuildStore, CandidateStore, GateDecisionStore
@@ -171,41 +172,56 @@ def create_app(data_dir: Path | str) -> FastAPI:
     @app.get("/views")
     def list_views(include_private: bool = Query(False)) -> dict[str, Any]:
         records = [r for r in store.all() if _visible(r, include_private)]
-        groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
         for record in records:
             if record["run_class"] != "timing":
                 continue
-            dtype = record.get("extensions", {}).get("dtype") or "unknown"
-            groups.setdefault((record["impl_id"], dtype), []).append(record)
+            extensions = record.get("extensions", {})
+            component = extensions.get("component", "attention")
+            dtype = extensions.get("dtype") or "unknown"
+            groups.setdefault((component, record["impl_id"], dtype), []).append(record)
         views = []
-        for (impl_id, dtype), group in groups.items():
+        for (component, impl_id, dtype), group in groups.items():
             view = derive_latency_metric(
                 group,
                 impl_id=impl_id,
-                component="attention",
+                component=component,
                 dtype=dtype,
                 bootstrap_samples=2000,
             )
+            view["extensions"]["component"] = component
             validate_view_metric(view)
             views.append(view)
         return {"count": len(views), "views": views}
 
     @app.get("/charts")
-    def list_charts(include_private: bool = Query(False)) -> dict[str, Any]:
+    def list_charts(
+        include_private: bool = Query(False),
+        component: str = Query("attention"),
+    ) -> dict[str, Any]:
+        if component not in COMPONENTS:
+            raise HTTPException(status_code=404, detail="component not found")
         records = [r for r in store.all() if _visible(r, include_private)]
         charts = build_charts(
-            records, environment_payload(), include_private=include_private
+            records,
+            environment_payload(),
+            include_private=include_private,
+            component=component,
         )
         return {"count": len(charts), "charts": charts}
 
     @app.get("/charts/{chart_id}")
     def get_chart(chart_id: str, include_private: bool = Query(False)) -> dict[str, Any]:
         records = [r for r in store.all() if _visible(r, include_private)]
-        for chart in build_charts(
-            records, environment_payload(), include_private=include_private
-        ):
-            if chart["chart_id"] == chart_id:
-                return chart
+        for component in COMPONENTS:
+            for chart in build_charts(
+                records,
+                environment_payload(),
+                include_private=include_private,
+                component=component,
+            ):
+                if chart["chart_id"] == chart_id:
+                    return chart
         raise HTTPException(status_code=404, detail="chart not found")
 
     @app.get("/diagnosis")

@@ -1,0 +1,101 @@
+"""Component registry: shapes, references, tolerances and call conventions."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from . import gemm
+from .canonical import content_id
+from .correctness import (
+    DTYPE_TOLERANCES as ATTENTION_TOLERANCES,
+    REFERENCE_ID as ATTENTION_REFERENCE_ID,
+    SHAPES as ATTENTION_SHAPES,
+    generate_attention_inputs,
+    reference_attention,
+)
+from .distributions import DISTRIBUTIONS
+
+
+@dataclass(frozen=True)
+class ComponentSpec:
+    name: str
+    shapes: list[dict[str, Any]]
+    reference_id: str
+    tolerances: dict[str, dict[str, float]]
+    generate: Callable[..., tuple[Any, ...]]
+    reference: Callable[..., Any]
+    call_kwargs: Callable[[dict[str, Any]], dict[str, Any]]
+    input_names: tuple[str, ...]
+    protocol_version: str
+    tolerance_scope: str = "elementwise"
+
+
+def _attention_kwargs(shape: dict[str, Any]) -> dict[str, Any]:
+    return {"causal": shape["causal"], "scale": 1.0 / math.sqrt(shape["D"])}
+
+
+def _gemm_kwargs(shape: dict[str, Any]) -> dict[str, Any]:
+    return {}
+
+
+COMPONENTS: dict[str, ComponentSpec] = {
+    "attention": ComponentSpec(
+        name="attention",
+        shapes=ATTENTION_SHAPES,
+        reference_id=ATTENTION_REFERENCE_ID,
+        tolerances=ATTENTION_TOLERANCES,
+        generate=generate_attention_inputs,
+        reference=reference_attention,
+        call_kwargs=_attention_kwargs,
+        input_names=("q", "k", "v"),
+        protocol_version="attention_warm_v1",
+    ),
+    "gemm": ComponentSpec(
+        name="gemm",
+        shapes=gemm.SHAPES,
+        reference_id=gemm.REFERENCE_ID,
+        tolerances=gemm.DTYPE_TOLERANCES,
+        generate=gemm.generate_gemm_inputs,
+        reference=gemm.reference_gemm,
+        call_kwargs=_gemm_kwargs,
+        input_names=("a", "b"),
+        protocol_version="gemm_warm_v1",
+        tolerance_scope="matrix",
+    ),
+}
+
+
+def get_component(name: str) -> ComponentSpec:
+    try:
+        return COMPONENTS[name]
+    except KeyError:
+        raise SystemExit(
+            f"unknown component: {name} (expected one of {sorted(COMPONENTS)})"
+        ) from None
+
+
+def shape_for(component: str, shape_id: str) -> dict[str, Any]:
+    spec = get_component(component)
+    for shape in spec.shapes:
+        if shape["shape_id"] == shape_id:
+            return shape
+    raise SystemExit(
+        f"unknown shape_id for {component}: {shape_id} "
+        f"(expected one of {[shape['shape_id'] for shape in spec.shapes]})"
+    )
+
+
+def shape_matrix_id(component: str, seed: int = 0) -> str:
+    spec = get_component(component)
+    return content_id(
+        {
+            "component": spec.name,
+            "shapes": spec.shapes,
+            "dtypes": sorted(spec.tolerances),
+            "distributions": DISTRIBUTIONS,
+            "seed": seed,
+            "reference_id": spec.reference_id,
+        }
+    )

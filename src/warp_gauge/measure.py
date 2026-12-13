@@ -1,4 +1,4 @@
-"""attention_warm_v1 measurement protocol."""
+"""Fixed-protocol measurement sessions (attention_warm_v1 / gemm_warm_v1)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import statistics
 from typing import Any, Callable
 
 from .canonical import content_id
-from .correctness import generate_attention_inputs
+from .components import get_component
 from .manifest import implementation_id
 
 try:
@@ -19,10 +19,8 @@ except Exception:  # pragma: no cover
 WARMUP_ITERATIONS = 25
 SAMPLE_ITERATIONS = 100
 ROUND_COUNT = 5
-PROTOCOL_VERSION = "attention_warm_v1"
 
 _PROTOCOL_FIELDS = {
-    "protocol_version": PROTOCOL_VERSION,
     "timing_method": "cuda_events",
     "warmup_iterations": WARMUP_ITERATIONS,
     "sample_iterations": SAMPLE_ITERATIONS,
@@ -40,10 +38,22 @@ _PROTOCOL_FIELDS = {
 }
 
 
-def attention_warm_v1() -> dict[str, Any]:
-    payload = dict(_PROTOCOL_FIELDS)
+def _protocol(version: str) -> dict[str, Any]:
+    payload = {**_PROTOCOL_FIELDS, "protocol_version": version}
     payload["protocol_id"] = content_id(payload)
     return payload
+
+
+def attention_warm_v1() -> dict[str, Any]:
+    return _protocol("attention_warm_v1")
+
+
+def gemm_warm_v1() -> dict[str, Any]:
+    return _protocol("gemm_warm_v1")
+
+
+def protocol_for(component: str) -> dict[str, Any]:
+    return _protocol(get_component(component).protocol_version)
 
 
 def _percentile(values: list[float], fraction: float) -> float:
@@ -81,42 +91,34 @@ def _tensor_digest(tensor) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def input_trace_hash(q, k, v, shape: dict[str, Any], dtype: str, seed: int) -> str:
-    return content_id(
-        {
-            "shape": shape,
-            "dtype": dtype,
-            "seed": seed,
-            "q": _tensor_digest(q),
-            "k": _tensor_digest(k),
-            "v": _tensor_digest(v),
-        }
-    )
+def input_trace_hash(
+    inputs: tuple, shape: dict[str, Any], dtype: str, seed: int, names: tuple[str, ...]
+) -> str:
+    payload: dict[str, Any] = {"shape": shape, "dtype": dtype, "seed": seed}
+    payload.update({name: _tensor_digest(tensor) for name, tensor in zip(names, inputs)})
+    return content_id(payload)
 
 
 def time_adapter(
     invoke: Callable,
-    q,
-    k,
-    v,
+    inputs: tuple,
+    call_kwargs: dict[str, Any],
     *,
-    causal: bool,
-    scale: float,
     warmup: int = WARMUP_ITERATIONS,
     samples: int = SAMPLE_ITERATIONS,
     round_index: int = 0,
 ) -> list[dict[str, Any]]:
     if torch is None or not torch.cuda.is_available():
-        raise RuntimeError("CUDA is required for attention_warm_v1 timing")
+        raise RuntimeError("CUDA is required for timing")
     for _ in range(warmup):
-        invoke(q, k, v, causal=causal, scale=scale)
+        invoke(*inputs, **call_kwargs)
     torch.cuda.synchronize()
     started = torch.cuda.Event(enable_timing=True)
     finished = torch.cuda.Event(enable_timing=True)
     recorded: list[dict[str, Any]] = []
     for iteration in range(samples):
         started.record()
-        invoke(q, k, v, causal=causal, scale=scale)
+        invoke(*inputs, **call_kwargs)
         finished.record()
         finished.synchronize()
         recorded.append(
@@ -132,6 +134,7 @@ def time_adapter(
 def run_session(
     adapters: list[dict[str, Any]],
     *,
+    component: str = "attention",
     shape: dict[str, Any],
     dtype: str,
     seed: int = 0,
@@ -140,11 +143,12 @@ def run_session(
 ) -> dict[str, Any]:
     """Run a fixed-input, rotated-order timing session for all adapters."""
     if torch is None or not torch.cuda.is_available():
-        raise RuntimeError("CUDA is required for attention_warm_v1")
-    protocol = protocol or attention_warm_v1()
-    q, k, v = generate_attention_inputs(shape, distribution, seed, dtype)
-    scale = 1.0 / math.sqrt(shape["D"])
-    trace_hash = input_trace_hash(q, k, v, shape, dtype, seed)
+        raise RuntimeError("CUDA is required for timing")
+    spec = get_component(component)
+    protocol = protocol or protocol_for(component)
+    inputs = spec.generate(shape, distribution, seed, dtype)
+    call_kwargs = spec.call_kwargs(shape)
+    trace_hash = input_trace_hash(inputs, shape, dtype, seed, spec.input_names)
 
     ordered = sorted(adapters, key=lambda item: implementation_id(item["manifest"]))
     results: dict[str, dict[str, Any]] = {}
@@ -155,11 +159,8 @@ def run_session(
             impl_id = implementation_id(adapter["manifest"])
             samples = time_adapter(
                 adapter["invoke"],
-                q,
-                k,
-                v,
-                causal=shape["causal"],
-                scale=scale,
+                inputs,
+                call_kwargs,
                 warmup=protocol["warmup_iterations"],
                 samples=protocol["sample_iterations"],
                 round_index=round_index,
@@ -176,24 +177,26 @@ def run_session(
 
     config_hash = content_id(
         {
+            "component": component,
             "protocol_id": protocol["protocol_id"],
             "shape": shape,
             "dtype": dtype,
             "seed": seed,
             "distribution": distribution,
-            "scale": scale,
+            "call_kwargs": call_kwargs,
             "impl_ids": sorted(results),
         }
     )
     for entry in results.values():
         entry["summary"] = round_summary(entry["samples"])
     return {
+        "component": component,
         "protocol": protocol,
         "shape": shape,
         "dtype": dtype,
         "seed": seed,
         "distribution": distribution,
-        "scale": scale,
+        "call_kwargs": call_kwargs,
         "input_trace_hash": trace_hash,
         "config_hash": config_hash,
         "results": results,

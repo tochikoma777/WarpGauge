@@ -11,12 +11,8 @@ from typing import Any
 
 from .adapters import ADAPTERS, adapter_invoke
 from .canonical import canonical_json, content_id
-from .correctness import (
-    SHAPES,
-    evaluate_dtype,
-    shape_matrix_id,
-    validate_report,
-)
+from .components import COMPONENTS, get_component, shape_for, shape_matrix_id
+from .correctness import evaluate_dtype, validate_report
 from .diagnosis import (
     DiagnosticStore,
     build_report,
@@ -27,7 +23,7 @@ from .diagnosis import (
 from .environment import probe_environment
 from .errors import ContractError
 from .manifest import implementation_id
-from .measure import attention_warm_v1, run_session
+from .measure import protocol_for, run_session
 from .records import ArtifactStore, RecordStore, new_record, now_rfc3339, uuid7
 from .retrieval import (
     RetrievalStore,
@@ -100,16 +96,16 @@ def _load_recipe(path: Path) -> dict[str, Any]:
     missing = required - set(recipe)
     if missing:
         raise SystemExit(f"recipe missing fields: {sorted(missing)}")
-    if recipe["component"] != "attention":
-        raise SystemExit("stage 1 supports component=attention only")
+    if recipe["component"] not in COMPONENTS:
+        raise SystemExit(
+            f"unsupported component: {recipe['component']} "
+            f"(expected one of {sorted(COMPONENTS)})"
+        )
     return recipe
 
 
-def _shape(shape_id: str) -> dict[str, Any]:
-    for shape in SHAPES:
-        if shape["shape_id"] == shape_id:
-            return shape
-    raise SystemExit(f"unknown shape_id: {shape_id} (expected one of {[s['shape_id'] for s in SHAPES]})")
+def _shape(component: str, shape_id: str) -> dict[str, Any]:
+    return shape_for(component, shape_id)
 
 
 def _adapter_from_build(data_dir: Path, build_artifact_id: str) -> dict[str, Any]:
@@ -132,15 +128,22 @@ def _adapter_from_build(data_dir: Path, build_artifact_id: str) -> dict[str, Any
 
 def command_run(args: argparse.Namespace) -> int:
     recipe = _load_recipe(Path(args.recipe))
-    shape = _shape(recipe["shape_id"])
+    component = recipe["component"]
+    spec = get_component(component)
+    shape = _shape(component, recipe["shape_id"])
     dtype = recipe["dtype"]
     seed = int(recipe.get("seed", 0))
     distribution = recipe.get("distribution", "normal")
     requested = recipe.get("adapters")
     adapters = (
-        [item for item in ADAPTERS if item["adapter_version"] in requested]
+        [
+            item
+            for item in ADAPTERS
+            if item["adapter_version"] in requested
+            and item["manifest"]["component"] == component
+        ]
         if requested
-        else list(ADAPTERS)
+        else [item for item in ADAPTERS if item["manifest"]["component"] == component]
     )
     if args.build_artifact:
         adapters = [_adapter_from_build(Path(args.data), args.build_artifact)]
@@ -156,7 +159,7 @@ def command_run(args: argparse.Namespace) -> int:
     environment = probe_environment()
     _write_artifact(artifacts, "environment.json", environment)
 
-    protocol = attention_warm_v1()
+    protocol = protocol_for(component)
     reports: dict[str, dict[str, dict[str, Any]]] = {}
     passing: list[dict[str, Any]] = []
     for adapter in adapters:
@@ -169,6 +172,16 @@ def command_run(args: argparse.Namespace) -> int:
                 dtype=gate_dtype,
                 candidate=adapter["invoke"],
                 seed=0,
+                shapes=spec.shapes,
+                reference=spec.reference,
+                inputs=spec.generate,
+                call_kwargs=spec.call_kwargs,
+                tolerances=spec.tolerances,
+                input_names=spec.input_names,
+                component=component,
+                reference_name=spec.reference_id,
+                shape_matrix_id_value=shape_matrix_id(component, seed),
+                tolerance_scope=spec.tolerance_scope,
             )
             validate_report(report)
             impl_reports[gate_dtype] = report
@@ -191,6 +204,7 @@ def command_run(args: argparse.Namespace) -> int:
     started_at = now_rfc3339()
     session = run_session(
         passing,
+        component=component,
         shape=shape,
         dtype=dtype,
         seed=seed,
@@ -218,7 +232,7 @@ def command_run(args: argparse.Namespace) -> int:
             impl_id=impl_id,
             run_class="timing",
             protocol_id=protocol["protocol_id"],
-            shape_matrix_id=shape_matrix_id(seed=seed),
+            shape_matrix_id=shape_matrix_id(component, seed),
             input_trace_hash=session["input_trace_hash"],
             env_fingerprint_id=environment["env_id"],
             code_version=_git_commit(),
@@ -242,7 +256,7 @@ def command_run(args: argparse.Namespace) -> int:
             },
             extensions={
                 "visibility": adapter["manifest"]["visibility"],
-                "component": "attention",
+                "component": component,
                 "dtype": dtype,
                 "shape_id": shape["shape_id"],
                 "gate_status": report["status"],
@@ -274,7 +288,8 @@ def command_run(args: argparse.Namespace) -> int:
 
 def command_diagnose(args: argparse.Namespace) -> int:
     recipe = _load_recipe(Path(args.recipe))
-    shape = _shape(recipe["shape_id"])
+    component = recipe["component"]
+    shape = _shape(component, recipe["shape_id"])
     dtype = recipe["dtype"]
     seed = int(recipe.get("seed", 0))
     distribution = recipe.get("distribution", "normal")
@@ -293,6 +308,9 @@ def command_diagnose(args: argparse.Namespace) -> int:
     if parent["status"] != "succeeded":
         raise SystemExit("diagnose requires a succeeded parent run")
     extensions = parent.get("extensions", {})
+    parent_component = extensions.get("component", "attention")
+    if parent_component != component:
+        raise SystemExit("recipe component does not match the parent run")
     if extensions.get("dtype") != dtype:
         raise SystemExit("recipe dtype does not match the parent run")
     if extensions.get("shape_id") != shape["shape_id"]:
@@ -388,7 +406,7 @@ def command_diagnose(args: argparse.Namespace) -> int:
             },
             extensions={
                 "visibility": adapter["manifest"]["visibility"],
-                "component": "attention",
+                "component": component,
                 "dtype": dtype,
                 "shape_id": shape["shape_id"],
                 "distribution": distribution,
@@ -424,6 +442,7 @@ def command_diagnose(args: argparse.Namespace) -> int:
     try:
         capture = capture_timeline(
             adapter["invoke"],
+            component=component,
             shape=shape,
             dtype=dtype,
             seed=seed,
@@ -457,7 +476,7 @@ def command_diagnose(args: argparse.Namespace) -> int:
             },
             extensions={
                 "visibility": adapter["manifest"]["visibility"],
-                "component": "attention",
+                "component": component,
                 "dtype": dtype,
                 "shape_id": shape["shape_id"],
                 "distribution": distribution,
@@ -519,7 +538,7 @@ def command_diagnose(args: argparse.Namespace) -> int:
         error_summary=None,
         extensions={
             "visibility": adapter["manifest"]["visibility"],
-            "component": "attention",
+            "component": component,
             "dtype": dtype,
             "shape_id": shape["shape_id"],
             "distribution": distribution,

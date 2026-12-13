@@ -7,9 +7,11 @@ reference. Timing is never allowed to consume a candidate that has not passed.
 from __future__ import annotations
 
 import hashlib
+import math
 from typing import Any, Callable
 
 from .canonical import content_id
+from .distributions import DISTRIBUTIONS, generate_values, require_torch
 
 try:  # keep the module importable for contract-only tests / CI without torch
     import torch
@@ -36,70 +38,6 @@ SHAPES = [
     {"shape_id": "mha_causal", "B": 1, "Hq": 4, "Hkv": 4, "Lq": 32, "Lkv": 32, "D": 64, "causal": True},
     {"shape_id": "mha_base", "B": 2, "Hq": 8, "Hkv": 8, "Lq": 128, "Lkv": 128, "D": 64, "causal": False},
 ]
-DISTRIBUTIONS = [
-    "normal",
-    "large_magnitude",
-    "near_zero",
-    "negative",
-    "nonuniform",
-    "boundary_values",
-]
-_BOUNDARY_VALUES = [-8.0, -1.0, -(2.0**-10), 0.0, 2.0**-10, 1.0, 8.0]
-
-
-def _require_torch() -> None:
-    if torch is None:
-        raise RuntimeError("torch is required for the correctness gate")
-
-
-def _torch_dtype(name: str):
-    _require_torch()
-    return {"fp32": torch.float32, "fp16": torch.float16, "bf16": torch.bfloat16}[name]
-
-
-def _device() -> str:
-    _require_torch()
-    return "cuda" if torch.cuda.is_available() else "cpu"
-
-
-def _generator(seed: int):
-    _require_torch()
-    device = _device()
-    generator = torch.Generator(device=device)
-    generator.manual_seed(seed)
-    return generator
-
-
-def _generate(distribution: str, shape: tuple[int, ...], seed: int, dtype: str):
-    _require_torch()
-    generator = _generator(seed)
-    device = _device()
-    count = 1
-    for dim in shape:
-        count *= dim
-    if distribution == "normal":
-        values = torch.randn(shape, generator=generator, device=device)
-    elif distribution == "large_magnitude":
-        values = torch.randn(shape, generator=generator, device=device) * 4.0
-    elif distribution == "near_zero":
-        values = torch.randn(shape, generator=generator, device=device) * 1e-3
-    elif distribution == "negative":
-        values = -torch.randn(shape, generator=generator, device=device).abs() - 1e-3
-    elif distribution == "nonuniform":
-        base = torch.randn(shape, generator=generator, device=device)
-        flat = base.reshape(-1)
-        indices = torch.arange(count, device=device)
-        mixed = torch.where(
-            indices % 2 == 0, flat * 0.5 - 4.0, flat * 2.0 + 4.0
-        )
-        values = mixed.reshape(shape)
-    elif distribution == "boundary_values":
-        cycle = torch.tensor(_BOUNDARY_VALUES, device=device, dtype=torch.float32)
-        indices = torch.arange(count, device=device) % len(_BOUNDARY_VALUES)
-        values = cycle[indices].reshape(shape)
-    else:
-        raise ValueError(f"unknown distribution: {distribution}")
-    return values.to(_torch_dtype(dtype))
 
 
 def _inputs(shape: dict[str, Any], distribution: str, seed: int, dtype: str):
@@ -111,9 +49,9 @@ def _inputs(shape: dict[str, Any], distribution: str, seed: int, dtype: str):
         shape["Lkv"],
         shape["D"],
     )
-    q = _generate(distribution, (b, hq, lq, d), seed, dtype)
-    k = _generate(distribution, (b, hkv, lkv, d), seed + 1, dtype)
-    v = _generate(distribution, (b, hkv, lkv, d), seed + 2, dtype)
+    q = generate_values(distribution, (b, hq, lq, d), seed, dtype)
+    k = generate_values(distribution, (b, hkv, lkv, d), seed + 1, dtype)
+    v = generate_values(distribution, (b, hkv, lkv, d), seed + 2, dtype)
     return q, k, v
 
 
@@ -126,7 +64,7 @@ def generate_attention_inputs(
 
 def reference_attention(q, k, v, *, causal: bool, scale: float | None = None):
     """PyTorch SDPA math backend in fp32, cast back to the candidate dtype."""
-    _require_torch()
+    require_torch()
     heads = q.shape[1]
     kv_heads = k.shape[1]
     if heads != kv_heads:
@@ -158,9 +96,20 @@ def _max_abs(left, right) -> float:
     return float((left.float() - right.float()).abs().max().item())
 
 
-def _passes(candidate, reference, dtype: str) -> tuple[bool, float, float]:
-    tolerance = DTYPE_TOLERANCES[dtype]
+def _passes(
+    candidate,
+    reference,
+    dtype: str,
+    tolerance_table: dict[str, dict[str, float]],
+    scope: str,
+) -> tuple[bool, float, float]:
+    tolerance = tolerance_table[dtype]
     diff = (candidate.float() - reference.float()).abs()
+    if scope == "matrix":
+        scale = float(reference.float().abs().max().item())
+        allowed = tolerance["atol"] + tolerance["rtol"] * scale
+        max_abs = float(diff.max().item())
+        return max_abs <= allowed, max_abs, max_abs / max(scale, 1e-12)
     allowed = tolerance["atol"] + tolerance["rtol"] * reference.float().abs()
     passed = bool((diff <= allowed).all().item())
     max_abs = float(diff.max().item())
@@ -169,35 +118,32 @@ def _passes(candidate, reference, dtype: str) -> tuple[bool, float, float]:
 
 
 def _shortcut(
-    candidate: Callable, inputs: tuple, *, causal: bool, scale: float | None, dtype: str
+    candidate: Callable,
+    inputs: tuple,
+    call_kwargs: dict[str, Any],
+    *,
+    reference: Callable,
+    input_names: tuple[str, ...],
+    dtype: str,
 ) -> dict[str, Any]:
     """Detect implementations that ignore an input or the effective mask."""
-    q, k, v = inputs
-    base_ref = reference_attention(q, k, v, causal=causal, scale=scale)
-    base_cand = candidate(q, k, v, causal=causal, scale=scale)
+    base_ref = reference(*inputs, **call_kwargs)
+    base_cand = candidate(*inputs, **call_kwargs)
     flags: dict[str, Any] = {}
 
-    for name, index in (("q", 0), ("k", 1), ("v", 2)):
+    for name, index in zip(input_names, range(len(inputs))):
         perturbed = list(inputs)
         moved = perturbed[index].clone()
         moved.view(-1)[0] += 4.0
         perturbed[index] = moved
-        ref_delta = _max_abs(
-            base_ref,
-            reference_attention(*perturbed, causal=causal, scale=scale),
-        )
-        cand_delta = _max_abs(
-            base_cand, candidate(*perturbed, causal=causal, scale=scale)
-        )
+        ref_delta = _max_abs(base_ref, reference(*perturbed, **call_kwargs))
+        cand_delta = _max_abs(base_cand, candidate(*perturbed, **call_kwargs))
         flags[f"{name}_ignored"] = bool(ref_delta > 1e-6 and cand_delta == 0.0)
 
-    if causal:
-        ref_delta = _max_abs(
-            base_ref, reference_attention(q, k, v, causal=False, scale=scale)
-        )
-        cand_delta = _max_abs(
-            base_cand, candidate(q, k, v, causal=False, scale=scale)
-        )
+    if call_kwargs.get("causal"):
+        flipped = {**call_kwargs, "causal": False}
+        ref_delta = _max_abs(base_ref, reference(*inputs, **flipped))
+        cand_delta = _max_abs(base_cand, candidate(*inputs, **flipped))
         flags["mask_ignored"] = bool(ref_delta > 1e-6 and cand_delta == 0.0)
     else:
         flags["mask_ignored"] = False
@@ -213,25 +159,38 @@ def evaluate_dtype(
     seed: int = 0,
     shapes: list[dict[str, Any]] | None = None,
     distributions: list[str] | None = None,
+    reference: Callable | None = None,
+    inputs: Callable[..., tuple] | None = None,
+    call_kwargs: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    tolerances: dict[str, dict[str, float]] | None = None,
+    input_names: tuple[str, ...] = ("q", "k", "v"),
+    component: str = "attention",
+    reference_name: str = REFERENCE_ID,
+    shape_matrix_id_value: str | None = None,
+    tolerance_scope: str = "elementwise",
 ) -> dict[str, Any]:
     """Run the full shape × distribution gate for one dtype."""
-    _require_torch()
+    require_torch()
     shapes = shapes or SHAPES
     distributions = distributions or DISTRIBUTIONS
+    reference_fn = reference or reference_attention
+    inputs_fn = inputs or _inputs
+    kwargs_fn = call_kwargs or (
+        lambda shape: {"causal": shape["causal"], "scale": 1.0 / math.sqrt(shape["D"])}
+    )
+    tolerance_table = tolerances or DTYPE_TOLERANCES
     results: list[dict[str, Any]] = []
     flags: dict[str, Any] = {}
     determinism: dict[str, Any] = {}
     all_skipped = True
 
     for shape_index, shape in enumerate(shapes):
-        scale = 1.0 / (shape["D"] ** 0.5)
         for distribution_index, distribution in enumerate(distributions):
             case_seed = seed + shape_index * 100 + distribution_index
-            q, k, v = _inputs(shape, distribution, case_seed, dtype)
-            reference = reference_attention(q, k, v, causal=shape["causal"], scale=scale)
-            candidate_out = candidate(
-                q, k, v, causal=shape["causal"], scale=scale
-            )
+            tensors = inputs_fn(shape, distribution, case_seed, dtype)
+            kwargs = kwargs_fn(shape)
+            reference_out = reference_fn(*tensors, **kwargs)
+            candidate_out = candidate(*tensors, **kwargs)
             case = {
                 "shape_id": shape["shape_id"],
                 "distribution": distribution,
@@ -242,19 +201,30 @@ def evaluate_dtype(
                 "max_rel_diff": None,
                 "shortcut_flags": {},
             }
-            if not _finite(reference):
-                case["status"] = "error"
-                case["reason"] = "reference produced non-finite values"
+            if not _finite(reference_out):
+                case["status"] = "skipped"
+                case["reason"] = "reference produced non-finite values for this dtype"
             elif not _finite(candidate_out):
                 case["status"] = "failed"
                 case["reason"] = "candidate produced NaN or Inf"
             else:
-                passed, max_abs, max_rel = _passes(candidate_out, reference, dtype)
+                passed, max_abs, max_rel = _passes(
+                    candidate_out,
+                    reference_out,
+                    dtype,
+                    tolerance_table,
+                    tolerance_scope,
+                )
                 case["max_abs_diff"] = max_abs
                 case["max_rel_diff"] = max_rel
                 case["status"] = "passed" if passed else "failed"
                 case["shortcut_flags"] = _shortcut(
-                    candidate, (q, k, v), causal=shape["causal"], scale=scale, dtype=dtype
+                    candidate,
+                    tensors,
+                    kwargs,
+                    reference=reference_fn,
+                    input_names=input_names,
+                    dtype=dtype,
                 )
                 flags.update(
                     {
@@ -265,13 +235,7 @@ def evaluate_dtype(
                 if distribution == "normal":
                     digests = [_digest(candidate_out)]
                     for _ in range(2):
-                        digests.append(
-                            _digest(
-                                candidate(
-                                    q, k, v, causal=shape["causal"], scale=scale
-                                )
-                            )
-                        )
+                        digests.append(_digest(candidate(*tensors, **kwargs)))
                     determinism[shape["shape_id"]] = {
                         "status": "passed" if len(set(digests)) == 1 else "failed",
                         "runs": 3,
@@ -290,17 +254,25 @@ def evaluate_dtype(
         status = "failed"
     elif all_skipped:
         status = "skipped"
-    else:
+    elif all(case["status"] in {"passed", "skipped"} for case in results):
         status = "passed"
+    else:
+        status = "failed"
+
+    skipped_cases = {
+        f"{case['shape_id']}/{case['distribution']}": case.get("reason", "skipped")
+        for case in results
+        if case["status"] == "skipped"
+    }
 
     report = {
         "schema_version": SCHEMA_VERSION,
         "report_id": "",
         "impl_id": impl_id,
-        "reference_id": content_id({"name": REFERENCE_ID}),
-        "shape_matrix_id": shape_matrix_id(),
+        "reference_id": content_id({"name": reference_name}),
+        "shape_matrix_id": shape_matrix_id_value or _attention_shape_matrix_id(seed),
         "dtype": dtype,
-        "tolerances": DTYPE_TOLERANCES[dtype],
+        "tolerances": tolerance_table[dtype],
         "results": results,
         "nan_inf": {
             "status": "failed"
@@ -310,13 +282,20 @@ def evaluate_dtype(
         "determinism": determinism,
         "shortcut_flags": flags,
         "status": status,
-        "unavailable_reasons": {} if status != "skipped" else {"all": "all cases skipped"},
+        "unavailable_reasons": (
+            {} if status != "skipped" and not skipped_cases
+            else (skipped_cases or {"all": "all cases skipped"})
+        ),
+        "extensions": {
+            "component": component,
+            "tolerance_scope": tolerance_scope,
+        },
     }
     report["report_id"] = _report_id(report)
     return report
 
 
-def shape_matrix_id(seed: int = 0) -> str:
+def _attention_shape_matrix_id(seed: int = 0) -> str:
     return content_id(
         {
             "component": "attention",
@@ -342,6 +321,8 @@ def validate_report(report: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("correctness report hash mismatch")
     if report.get("status") == "passed":
         for case in report["results"]:
-            if case["status"] != "passed":
-                raise ValueError("passed report contains non-passed case")
+            if case["status"] not in {"passed", "skipped"}:
+                raise ValueError("passed report contains failed or errored case")
+            if case["status"] == "skipped" and not case.get("reason"):
+                raise ValueError("skipped case requires a reason")
     return report

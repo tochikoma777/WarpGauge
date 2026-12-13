@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .triton_attention import triton_attention
+from .triton_gemm import triton_gemm
 from ..correctness import reference_attention
 
 TRITON_ADAPTER_VERSION = "triton_attention_fwd@1"
 SDPA_ADAPTER_VERSION = "sdpa_math_wrapper@1"
+TRITON_GEMM_ADAPTER_VERSION = "triton_gemm@1"
 
 
 def _repo_commit() -> str | None:
@@ -37,17 +39,28 @@ def _license() -> dict[str, str]:
     }
 
 
-def manifest(*, name: str, language: str, adapter_version: str) -> dict[str, Any]:
+def manifest(
+    *,
+    name: str,
+    language: str,
+    adapter_version: str,
+    component: str = "attention",
+    shape_constraints: dict[str, Any] | None = None,
+    alignment_constraints: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     return {
         "schema_version": "implementation_manifest@1",
         "name": name,
-        "component": "attention",
+        "component": component,
         "language": language,
         "visibility": "private",
         "license": _license(),
         "dtype_support": ["fp32", "fp16", "bf16"],
-        "shape_constraints": {"D": [64], "causal": [True, False]},
-        "alignment_constraints": {"head_dim_multiple": 64},
+        "shape_constraints": shape_constraints
+        or {"D": [64], "causal": [True, False]},
+        "alignment_constraints": alignment_constraints
+        if alignment_constraints is not None
+        else {"head_dim_multiple": 64},
         "build_mode": "source",
         "build_dependencies": [
             {"name": "torch", "version": "2.11.0+cu128", "source": "https://pytorch.org"},
@@ -77,12 +90,27 @@ def triton_manifest() -> dict[str, Any]:
     )
 
 
+def triton_gemm_manifest() -> dict[str, Any]:
+    return manifest(
+        name="triton-gemm",
+        language="triton",
+        adapter_version=TRITON_GEMM_ADAPTER_VERSION,
+        component="gemm",
+        shape_constraints={"M": [1, 17, 512, 2048, 4096], "N": [1, 19, 512, 2048, 4096], "K": [1, 23, 512, 2048, 4096]},
+        alignment_constraints={},
+    )
+
+
 def sdpa_invoke(q, k, v, *, causal: bool, scale: float | None = None):
     return reference_attention(q, k, v, causal=causal, scale=scale)
 
 
 def triton_invoke(q, k, v, *, causal: bool, scale: float | None = None):
     return triton_attention(q, k, v, causal=causal, scale=scale)
+
+
+def triton_gemm_invoke(a, b):
+    return triton_gemm(a, b)
 
 
 ADAPTERS: list[dict[str, Any]] = [
@@ -95,6 +123,11 @@ ADAPTERS: list[dict[str, Any]] = [
         "manifest": triton_manifest(),
         "invoke": triton_invoke,
         "adapter_version": TRITON_ADAPTER_VERSION,
+    },
+    {
+        "manifest": triton_gemm_manifest(),
+        "invoke": triton_gemm_invoke,
+        "adapter_version": TRITON_GEMM_ADAPTER_VERSION,
     },
 ]
 

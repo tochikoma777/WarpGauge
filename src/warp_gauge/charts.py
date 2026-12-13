@@ -132,6 +132,7 @@ def _watermark(
 def _chart(
     *,
     chart_type: str,
+    component: str,
     title: str,
     data: dict[str, Any],
     records: list[dict[str, Any]],
@@ -149,7 +150,7 @@ def _chart(
         "chart_type": chart_type,
         "question": QUESTIONS[chart_type],
         "title": title,
-        "component": "attention",
+        "component": component,
         "metric": (
             metric
             or {
@@ -174,12 +175,12 @@ def _chart(
 
 
 def _view_for(
-    records: list[dict[str, Any]], *, impl_id: str, dtype: str
+    records: list[dict[str, Any]], *, impl_id: str, dtype: str, component: str
 ) -> dict[str, Any]:
     return derive_latency_metric(
         [record for record in records if record["impl_id"] == impl_id],
         impl_id=impl_id,
-        component="attention",
+        component=component,
         dtype=dtype,
         bootstrap_samples=2000,
     )
@@ -189,6 +190,7 @@ def _pareto_chart(
     records: list[dict[str, Any]],
     environment: dict[str, Any] | None,
     include_private: bool,
+    component: str,
 ) -> dict[str, Any]:
     dtype = _primary_dtype(records)
     subset = [record for record in records if _dtype(record) == dtype]
@@ -197,7 +199,7 @@ def _pareto_chart(
     for impl_id in sorted({record["impl_id"] for record in subset}):
         impl_records = [record for record in subset if record["impl_id"] == impl_id]
         succeeded = [record for record in impl_records if record.get("status") == "succeeded"]
-        view = _view_for(subset, impl_id=impl_id, dtype=dtype)
+        view = _view_for(subset, impl_id=impl_id, dtype=dtype, component=component)
         first = succeeded[0] if succeeded else impl_records[0]
         points.append(
             {
@@ -230,6 +232,7 @@ def _pareto_chart(
         reason = "no succeeded timing samples for this dtype"
     return _chart(
         chart_type="pareto",
+        component=component,
         title=f"速度 × 正确性 Pareto（{dtype}）",
         data={"dtype": dtype, "points": points, "failure_rates": rates},
         records=subset,
@@ -245,6 +248,7 @@ def _comparison_chart(
     records: list[dict[str, Any]],
     environment: dict[str, Any] | None,
     include_private: bool,
+    component: str,
 ) -> dict[str, Any]:
     dtype = _primary_dtype(records)
     subset = [record for record in records if _dtype(record) == dtype]
@@ -252,7 +256,7 @@ def _comparison_chart(
     for impl_id in sorted({record["impl_id"] for record in subset}):
         impl_records = [record for record in subset if record["impl_id"] == impl_id]
         succeeded = [record for record in impl_records if record.get("status") == "succeeded"]
-        view = _view_for(subset, impl_id=impl_id, dtype=dtype)
+        view = _view_for(subset, impl_id=impl_id, dtype=dtype, component=component)
         first = succeeded[0] if succeeded else impl_records[0]
         series.append(
             {
@@ -283,6 +287,7 @@ def _comparison_chart(
         reason = "no succeeded timing samples for this dtype"
     return _chart(
         chart_type="comparison",
+        component=component,
         title=f"逐实现指标对比（{dtype}）",
         data={"dtype": dtype, "series": series},
         records=subset,
@@ -298,6 +303,7 @@ def _heatmap_chart(
     records: list[dict[str, Any]],
     environment: dict[str, Any] | None,
     include_private: bool,
+    component: str,
 ) -> dict[str, Any]:
     shape_ids = sorted({_shape(record) for record in records})
     dtypes = sorted({_dtype(record) for record in records})
@@ -357,6 +363,7 @@ def _heatmap_chart(
         reason = "no timing samples"
     return _chart(
         chart_type="heatmap",
+        component=component,
         title="shape × dtype 热力",
         data={"shape_ids": shape_ids, "dtypes": dtypes, "cells": cells},
         records=records,
@@ -372,10 +379,13 @@ def _lineage_chart(
     records: list[dict[str, Any]],
     environment: dict[str, Any] | None,
     include_private: bool,
+    component: str,
 ) -> dict[str, Any]:
     views: dict[tuple[str, str], dict[str, Any]] = {}
     for impl_id, dtype in sorted({(record["impl_id"], _dtype(record)) for record in records}):
-        views[(impl_id, dtype)] = _view_for(records, impl_id=impl_id, dtype=dtype)
+        views[(impl_id, dtype)] = _view_for(
+            records, impl_id=impl_id, dtype=dtype, component=component
+        )
     entries = []
     for record in sorted(records, key=lambda item: (item.get("started_at", ""), item["run_id"])):
         view = views[(record["impl_id"], _dtype(record))]
@@ -403,6 +413,7 @@ def _lineage_chart(
     status = "available" if entries else "not_available"
     return _chart(
         chart_type="lineage",
+        component=component,
         title="测量血缘",
         data={"entries": entries},
         records=records,
@@ -419,9 +430,10 @@ def _stability_chart(
     records: list[dict[str, Any]],
     environment: dict[str, Any] | None,
     include_private: bool,
+    component: str,
 ) -> dict[str, Any]:
     dtype = _primary_dtype(records)
-    stability = compute_stability(records, component="attention", dtype=dtype)
+    stability = compute_stability(records, component=component, dtype=dtype)
     validate_stability(stability)
     visibility = {
         impl_id: (
@@ -443,6 +455,7 @@ def _stability_chart(
         reason = "no succeeded timing samples"
     return _chart(
         chart_type="stability",
+        component=component,
         title=f"趋势稳定性与离散度（{dtype}）",
         data={"dtype": dtype, "stability": stability, "visibility": visibility},
         records=records,
@@ -458,6 +471,7 @@ def _roofline_chart(
     records: list[dict[str, Any]],
     environment: dict[str, Any] | None,
     include_private: bool,
+    component: str,
 ) -> dict[str, Any]:
     env = environment or {}
     peak = env.get("peak_bandwidth")
@@ -469,6 +483,7 @@ def _roofline_chart(
         reason = "roofline requires bytes/flops fields not present in RunRecord@1"
     return _chart(
         chart_type="roofline",
+        component=component,
         title="Roofline / SOL",
         data={
             "peak_bandwidth": peak,
@@ -500,12 +515,12 @@ def build_charts(
     ]
     timing = _timing(visible)
     charts = [
-        _pareto_chart(timing, environment, include_private),
-        _comparison_chart(timing, environment, include_private),
-        _heatmap_chart(timing, environment, include_private),
-        _stability_chart(timing, environment, include_private),
-        _lineage_chart(timing, environment, include_private),
-        _roofline_chart(timing, environment, include_private),
+        _pareto_chart(timing, environment, include_private, component),
+        _comparison_chart(timing, environment, include_private, component),
+        _heatmap_chart(timing, environment, include_private, component),
+        _stability_chart(timing, environment, include_private, component),
+        _lineage_chart(timing, environment, include_private, component),
+        _roofline_chart(timing, environment, include_private, component),
     ]
     for chart in charts:
         validate_chart_spec(chart)

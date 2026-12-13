@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import shutil
 import statistics
 import subprocess
@@ -13,7 +12,7 @@ from typing import Any, Callable
 
 from .auxiliary import validate_diagnostic_report, validate_rule_hit
 from .canonical import canonical_json, content_id
-from .correctness import generate_attention_inputs
+from .components import get_component
 from .measure import input_trace_hash
 
 try:
@@ -159,6 +158,7 @@ def build_report(
 def capture_timeline(
     invoke: Callable,
     *,
+    component: str = "attention",
     shape: dict[str, Any],
     dtype: str,
     seed: int,
@@ -172,10 +172,11 @@ def capture_timeline(
     if iterations <= 0 or warmup < 0:
         raise ValueError("iterations must be positive and warmup non-negative")
 
-    q, k, v = generate_attention_inputs(shape, distribution, seed, dtype)
-    scale = 1.0 / math.sqrt(shape["D"])
+    spec = get_component(component)
+    inputs = spec.generate(shape, distribution, seed, dtype)
+    call_kwargs = spec.call_kwargs(shape)
     for _ in range(warmup):
-        invoke(q, k, v, causal=shape["causal"], scale=scale)
+        invoke(*inputs, **call_kwargs)
     torch.cuda.synchronize()
 
     starts = [torch.cuda.Event(enable_timing=True) for _ in range(iterations)]
@@ -183,7 +184,7 @@ def capture_timeline(
     started = time.perf_counter()
     for index in range(iterations):
         starts[index].record()
-        invoke(q, k, v, causal=shape["causal"], scale=scale)
+        invoke(*inputs, **call_kwargs)
         ends[index].record()
     torch.cuda.synchronize()
     wall_ms = (time.perf_counter() - started) * 1000.0
@@ -225,9 +226,11 @@ def capture_timeline(
         "shape": shape,
         "dtype": dtype,
         "seed": seed,
-        "distribution": distribution,
-        "scale": scale,
-        "input_trace_hash": input_trace_hash(q, k, v, shape, dtype, seed),
+            "distribution": distribution,
+            "call_kwargs": call_kwargs,
+        "input_trace_hash": input_trace_hash(
+            inputs, shape, dtype, seed, spec.input_names
+        ),
         "metrics": metrics,
         "samples": rows,
         "timeline": {
