@@ -3,7 +3,7 @@
 **A Trustworthy LLM Kernel Lab** — 面向大模型算子的可信实验台。
 
 > **文件名**：README.md（固定，不带版本号）
-> **当前版本**：v0.12 · **对应 tag**：`v0.5.0` · **生成日期**：2026-12-13
+> **当前版本**：v0.13 · **对应 tag**：`v0.5.0` · **生成日期**：2026-12-13
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么安装、怎么跑、怎么贡献
@@ -22,7 +22,7 @@
 
 ## 当前状态
 
-**阶段 5 已收尾（tag `v0.5.0`）；阶段 6 任务卡已写，待负责人确认下一个组件后 `/start`。** 当前可运行：文档校验、正确性门禁、`attention_warm_v1` / `gemm_warm_v1` 计时、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出，`cuda_events` timeline 诊断、`DiagnosticReport` / `RuleHit`、`/diagnosis` 与前端下钻，以及候选卡 / 人工闸门 / 隔离构建 / `BuildArtifact`、`/candidates` `/builds` 与前端候选区。
+**阶段 5 已收尾（tag `v0.5.0`）；阶段 6 范围已确认，待 `/start`：L9 外部构建 → cuBLAS / CUTLASS 计时基线 → 融合 GEMM / Norm / RoPE / 激活 / 采样。** 当前可运行：文档校验、正确性门禁、`attention_warm_v1` / `gemm_warm_v1` 计时、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出，`cuda_events` timeline 诊断、`DiagnosticReport` / `RuleHit`、`/diagnosis` 与前端下钻，以及候选卡 / 人工闸门 / 隔离构建 / `BuildArtifact`、`/candidates` `/builds` 与前端候选区。
 
 - 阶段 4 候选：FlashAttention 固定 commit `b4a674a` 因 py311/cu128 无二进制 wheel 被人工拒绝；本地 Triton 固定 commit `fc26be9` 被批准，构建产物 `34d9f5c5…` 完成后通过门禁并入库（500 样本 / 5 轮，中位 0.08496 ms）。
 - 阶段 2 实测：4 个会话 × 2 实现 × 500 样本 / 5 轮；覆盖 2 个日历日期（2026-12-11 ×3、2026-12-12 ×1），稳定性 `available`（反转率 0、Spearman/Kendall 1.0）。

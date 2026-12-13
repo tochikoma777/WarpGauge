@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.16 · **对应 tag**：`v0.5.0` · **生成日期**：2026-12-13
+> **当前版本**：v0.17 · **对应 tag**：`v0.5.0` · **生成日期**：2026-12-13
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -63,7 +63,7 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 **当前可执行链路**：`candidate submit` → GateDecision（人工 `approved` / `rejected`）→ `build`（固定 commit 快照 + 产物 hash + builder digest）→ `run --build-artifact` 正确性门禁 → `attention_warm_v1` 计时 → append-only RunRecord → ViewMetric / 稳定性派生 → ChartSpec → 只读 API（`/runs` `/views` `/charts` `/diagnosis` `/candidates` `/builds`）→ React 图表 / 候选区 / SVG 导出；`warp-gauge diagnose` 从 timing 父记录派生 timeline / profiling RunRecord 与 DiagnosticReport / RuleHit，经 `/diagnosis` 与前端下钻展示；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
 
-**当前阶段**：阶段 5 GEMM 已收尾（tag `v0.5.0`，代码提交 `534fc6b`）；阶段 6 任务卡已写，开工前需负责人确认下一个组件与矩阵。方案 A 的缺陷与复查见 `docs/决策台账.md` D17，外部候选构建支持由 `docs/状态.md` §8 L9 跟踪。
+**当前阶段**：阶段 5 GEMM 已收尾（tag `v0.5.0`，代码提交 `534fc6b`）；阶段 6 范围已确认（2026-12-13），待 `/start`：先解 L9（外部固定 commit 构建），再做 cuBLAS（torch.mm）/ CUTLASS 计时基线，最后做融合 GEMM / Norm / RoPE / 激活 / 采样。方案 A 的缺陷与复查见 `docs/决策台账.md` D17。
 
 当前已建 `src/warp_gauge/`、`web/`、`recipes/`；`datasets/` 尚无实际用例，未建空壳。无 lint / 诊断命令；构建使用 `npm --prefix web run build`。
 
@@ -267,7 +267,7 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 
 权威来源是 `docs/状态.md`；这里只留干活会用到的指针，不复述明细。
 
-- 当前阶段：阶段 5 GEMM 已收尾（tag `v0.5.0`）；阶段 6 任务卡待负责人确认下一个组件。
+- 当前阶段：阶段 5 已收尾（tag `v0.5.0`）；阶段 6 范围已确认（L9 → 官方计时基线 → 五组件），待 `/start`。
 - 跨会话稳定性结论、成本账单：`—`（空态）。
 - 未获得：FlashAttention 可用构建（py311/cu128 无 wheel，候选被拒）、容器 digest、跨机稳定性、峰值带宽 / roofline。
 - 已装 `nsys 2026.6.1` / `ncu 2025.3.1`（`~/.local/bin`）；`ncu` 需 Windows 宿主开启 GPU 计数器权限，`diagnose` 尚未自动调用 / 解析其报告（L8）。
