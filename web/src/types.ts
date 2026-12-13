@@ -256,7 +256,7 @@ export type ViewMetric = {
   dispersion: { iqr: number; mad: number; std: number } | null;
   confidence_interval: { lower: number; upper: number } | null;
   source_record_hashes: string[];
-  extensions: { impl_id: string };
+  extensions: { impl_id: string; component?: string };
 };
 
 export type Environment = {

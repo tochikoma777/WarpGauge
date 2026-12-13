@@ -12,10 +12,20 @@ import type {
   ViewMetric,
 } from "./types";
 
-const query = "?include_private=true";
+const COMPONENT_LABELS: Record<string, string> = {
+  attention: "Attention",
+  gemm: "GEMM",
+};
+
+const includePrivate = "include_private=true";
+
+function componentLabel(component: string): string {
+  return COMPONENT_LABELS[component] ?? component;
+}
 
 async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${path}${query}`);
+  const separator = path.includes("?") ? "&" : "?";
+  const response = await fetch(`${path}${separator}${includePrivate}`);
   if (!response.ok) {
     throw new Error(`${path}: HTTP ${response.status}`);
   }
@@ -37,6 +47,7 @@ export default function App() {
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [builds, setBuilds] = useState<BuildArtifact[]>([]);
   const [environment, setEnvironment] = useState<Environment | null>(null);
+  const [component, setComponent] = useState("attention");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,7 +55,9 @@ export default function App() {
     Promise.all([
       getJson<{ runs: Run[] }>("/runs"),
       getJson<{ views: ViewMetric[] }>("/views"),
-      getJson<{ charts: ChartSpec<unknown>[] }>("/charts"),
+      getJson<{ charts: ChartSpec<unknown>[] }>(
+        `/charts?component=${component}`,
+      ),
       getJson<{ diagnoses: Diagnosis[] }>("/diagnosis").catch(() => ({
         diagnoses: [],
       })),
@@ -73,14 +86,36 @@ export default function App() {
           setCandidates(candidatePayload.candidates);
           setBuilds(buildPayload.builds);
           setEnvironment(env);
+          if (
+            runPayload.runs.length > 0 &&
+            !runPayload.runs.some((run) => run.component === component)
+          ) {
+            setComponent(runPayload.runs[0].component ?? "attention");
+          }
         },
       )
       .catch((reason: Error) => setError(reason.message));
-  }, []);
+  }, [component]);
+
+  const components = useMemo(() => {
+    const seen = new Set<string>();
+    for (const run of runs) {
+      seen.add(run.component ?? "attention");
+    }
+    if (!seen.has(component)) {
+      seen.add(component);
+    }
+    return [...seen].sort();
+  }, [component, runs]);
 
   const timingRuns = useMemo(
-    () => runs.filter((run) => run.run_class === "timing"),
-    [runs],
+    () =>
+      runs.filter(
+        (run) =>
+          run.run_class === "timing" &&
+          (run.component ?? "attention") === component,
+      ),
+    [component, runs],
   );
 
   const diagnosticRuns = useMemo(
@@ -101,7 +136,8 @@ export default function App() {
   const viewByImpl = useMemo(() => {
     const mapping = new Map<string, ViewMetric>();
     for (const view of views) {
-      mapping.set(view.extensions.impl_id, view);
+      const viewComponent = view.extensions.component ?? "attention";
+      mapping.set(`${viewComponent}:${view.extensions.impl_id}`, view);
     }
     return mapping;
   }, [views]);
@@ -135,7 +171,23 @@ export default function App() {
   return (
     <main>
       <header>
-        <h1>WarpGauge · Attention 可视化</h1>
+        <h1>WarpGauge · {componentLabel(component)} 可视化</h1>
+        <p className="note">
+          <label>
+            组件{" "}
+            <select
+              data-testid="component-select"
+              value={component}
+              onChange={(event) => setComponent(event.target.value)}
+            >
+              {components.map((item) => (
+                <option key={item} value={item}>
+                  {componentLabel(item)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </p>
         <p className="watermark" data-testid="app-watermark">
           {watermark
             ? formatWatermark(watermark)
@@ -369,7 +421,9 @@ export default function App() {
             </thead>
             <tbody>
               {timingRuns.map((run) => {
-                const view = viewByImpl.get(run.impl_id);
+                const view = viewByImpl.get(
+                  `${run.component ?? "attention"}:${run.impl_id}`,
+                );
                 const failed = run.status !== "succeeded";
                 return (
                   <tr key={run.run_id} className={failed ? "failed" : undefined}>
