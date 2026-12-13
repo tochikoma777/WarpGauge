@@ -158,7 +158,10 @@ def test_build_records_snapshot_and_manifest(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         "warp_gauge.retrieval._verify_snapshot",
-        lambda snapshot: (True, "kernel compiled and produced finite output"),
+        lambda snapshot, adapter_version: (
+            True,
+            "kernel compiled and produced finite output",
+        ),
     )
 
     build = build_candidate(tmp_path, card["candidate_id"])
@@ -194,7 +197,7 @@ def test_failed_build_keeps_reason_and_no_manifest(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         "warp_gauge.retrieval._verify_snapshot",
-        lambda snapshot: (False, "compile boom"),
+        lambda snapshot, adapter_version: (False, "compile boom"),
     )
 
     build = build_candidate(tmp_path, card["candidate_id"])
