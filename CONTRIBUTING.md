@@ -1,7 +1,7 @@
 # 贡献指南
 
 > **文件名**：CONTRIBUTING.md（固定，不带版本号）
-> **当前版本**：v0.10 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-12
+> **当前版本**：v0.11 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-13
 > **维护方**：Agent · **上游文档**：执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么参与、提交规范是什么
@@ -43,6 +43,7 @@ python3.11 -m venv .venv
 # 环境探测 / 单会话真实运行 / 只读 API
 .venv/bin/warp-gauge probe
 .venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/gemm_smoke.json --data tmp/runs
 .venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool cuda_events
 .venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000
 
@@ -94,7 +95,8 @@ npm --prefix web run build
 - 候选入口：先提交 `CandidateCard`（声称值标 `unreproduced`），由人工闸门 `approved` 后执行 `build`；不得绕过闸门或伪造构建产物。
 - `BuildArtifact` 至少记录固定 commit、`builder_digest`、`artifact_hash`、`build_mode` 与构建状态；失败 / 跳过必须写原因。
 - `run --build-artifact` 只测量构建产物的最终 manifest；构建成功仍须通过正确性门禁。
-- 新增组件：枚举值 + 参考实现 + shape/dtype 矩阵 + 冒烟；不改测量与记录契约。
+- 新增组件：枚举值 + 参考实现 + shape/dtype 矩阵 + 冒烟；不改测量与记录契约；组件间不合并排名。
+- 新增实现：在对应组件注册 shape / 参考 / 容差 / 调用约定，在 `adapters/` 加 manifest 工厂与 `invoke`，并补 `build` 验证器。
 - 契约变更视为破坏性变更，需迁移说明与契约测试。
 
 ## 文档分工

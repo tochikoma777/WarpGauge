@@ -3,7 +3,7 @@
 **A Trustworthy LLM Kernel Lab** — 面向大模型算子的可信实验台。
 
 > **文件名**：README.md（固定，不带版本号）
-> **当前版本**：v0.10 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-12
+> **当前版本**：v0.11 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-13
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么安装、怎么跑、怎么贡献
@@ -22,13 +22,13 @@
 
 ## 当前状态
 
-**阶段 4 已收尾（tag `v0.4.0`）；阶段 5 扩展组件任务卡已写，待负责人确认首个组件后 `/start`。** 当前可运行：文档校验、正确性门禁、`attention_warm_v1` 计时、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出，`cuda_events` timeline 诊断、`DiagnosticReport` / `RuleHit`、`/diagnosis` 与前端下钻，以及候选卡 / 人工闸门 / 隔离构建 / `BuildArtifact`、`/candidates` `/builds` 与前端候选区。
+**阶段 5 进行中：首个组件 GEMM（普通二维，方案 A 本地 Triton 适配器）；5 shape / 3 dtype / 6 分布已确认。** 当前可运行：文档校验、正确性门禁、`attention_warm_v1` / `gemm_warm_v1` 计时、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出，`cuda_events` timeline 诊断、`DiagnosticReport` / `RuleHit`、`/diagnosis` 与前端下钻，以及候选卡 / 人工闸门 / 隔离构建 / `BuildArtifact`、`/candidates` `/builds` 与前端候选区。
 
 - 阶段 4 候选：FlashAttention 固定 commit `b4a674a` 因 py311/cu128 无二进制 wheel 被人工拒绝；本地 Triton 固定 commit `fc26be9` 被批准，构建产物 `34d9f5c5…` 完成后通过门禁并入库（500 样本 / 5 轮，中位 0.08496 ms）。
 - 阶段 2 实测：4 个会话 × 2 实现 × 500 样本 / 5 轮；覆盖 2 个日历日期（2026-12-11 ×3、2026-12-12 ×1），稳定性 `available`（反转率 0、Spearman/Kendall 1.0）。
 - 阶段 3 诊断：1 条真实 `cuda_events` timeline（100 样本，warmup 25）；`kernel_time_share=0.8940`、`launch_overhead=0.018165 ms/iteration`，两条规则均命中。`nsys` / `ncu` 在代码验收时未安装，报告记 `not_available + reason`；此后已在本机用户目录补装 Nsight Systems `2026.6.1` / Nsight Compute `2025.3.1`，Windows 计数器权限已开启，`ncu` 已取得真实 kernel 指标；代码尚未自动接入 Nsight 报告。
 - 代码 tag：`v0.4.0`（阶段 4，代码/测试提交 `f7a8a3a` / `fc26be9`）；`v0.3.0` 为阶段 3。
-- 平台命令：`warp-gauge probe` / `run` / `diagnose` / `serve` / `candidate` / `build` 已可用；`/candidates` `/builds` 为阶段 4 新增只读接口。
+- 平台命令：`warp-gauge probe` / `run` / `diagnose` / `serve` / `candidate` / `build` 已可用；`run` 支持 `attention_smoke.json` 与 `gemm_smoke.json`；`/charts` 支持 `component` 过滤。
 
 
 ## 五分钟上手
@@ -86,9 +86,10 @@ npm --prefix web run dev -- --host 127.0.0.1
 ```bash
 .venv/bin/warp-gauge probe
 .venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/gemm_smoke.json --data tmp/runs
 ```
 
-`run` 先跑完整正确性门禁（5 shape × 6 分布 × 支持 dtype），仅对通过候选执行 `attention_warm_v1`（25 warmup + 100 样本 × 5 轮，顺序轮换），输出 `run_id` / `record_hash` / 样本数与中位延迟，并写入 append-only RunRecord。
+`run` 先跑完整正确性门禁（组件 shape 矩阵 × 6 分布 × 支持 dtype），仅对通过候选执行对应固定协议（Attention `attention_warm_v1`，GEMM `gemm_warm_v1`；25 warmup + 100 样本 × 5 轮，顺序轮换），输出 `run_id` / `record_hash` / 样本数与中位延迟，并写入 append-only RunRecord。GEMM 的门禁按矩阵级容差比较，`gemm_max / boundary_values` 在 fp16 下因参考输出溢出记 `skipped + reason`。
 
 ## 实测结果
 
@@ -170,7 +171,7 @@ npm --prefix web run dev -- --host 127.0.0.1
 | 单测单个文件 | `.venv/bin/python -m pytest tests/test_docs.py -q` |
 | 单测单个用例 | `.venv/bin/python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q` |
 | 环境探测 | `.venv/bin/warp-gauge probe` |
-| 单会话真实运行 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json` |
+| 单会话真实运行 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json` / `recipes/gemm_smoke.json` |
 | 诊断运行（timeline） | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --parent-run <run_id> --tool cuda_events` |
 | 诊断工具探测 | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --parent-run <run_id> --tool nsys` / `--tool ncu` |
 | 提交候选卡 | `.venv/bin/warp-gauge candidate submit --file <candidate.json> --data tmp/runs` |
@@ -179,7 +180,7 @@ npm --prefix web run dev -- --host 127.0.0.1
 | 只测量构建产物 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs --build-artifact <build_id>` |
 | 只读 API | `.venv/bin/warp-gauge serve --data tmp/runs` |
 | 候选 / 构建 API | `curl 'http://127.0.0.1:8000/candidates?include_private=true'` / `curl 'http://127.0.0.1:8000/builds?include_private=true'` |
-| 图表 API | `curl 'http://127.0.0.1:8000/charts?include_private=true'` |
+| 图表 API | `curl 'http://127.0.0.1:8000/charts?include_private=true'`；按组件 `curl 'http://127.0.0.1:8000/charts?component=gemm&include_private=true'` |
 | 诊断 API | `curl 'http://127.0.0.1:8000/diagnosis?include_private=true&rule_id=launch_overhead'` |
 | 前端测试 / 覆盖率 / 构建 | `npm --prefix web test -- --run` / `npm --prefix web run coverage` / `npm --prefix web run build` |
 | 前端开发服务器 | `npm --prefix web run dev -- --host 127.0.0.1`（需先启动 `serve`） |

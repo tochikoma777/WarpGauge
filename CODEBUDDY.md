@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.14 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-13
+> **当前版本**：v0.15 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-13
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -25,7 +25,8 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 | 复现 CI 文档校验 | `CI=1 python tests/check_docs.py` |
 | GPU 依赖（RTX 5060 / sm_120） | `.venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cu128` |
 | 环境探测 | `.venv/bin/warp-gauge probe` |
-| 单会话真实运行 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs` |
+| 单会话真实运行（Attention） | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs` |
+| 单会话真实运行（GEMM） | `.venv/bin/warp-gauge run --recipe recipes/gemm_smoke.json --data tmp/runs` |
 | 诊断运行（timeline） | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool cuda_events` |
 | 诊断工具探测 | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool nsys`（`ncu` 同理；CLI 已装在 `~/.local/bin`，代码仍只探测并记 `not_available`） |
 | 提交候选卡 | `.venv/bin/warp-gauge candidate submit --file <candidate.json> --data tmp/runs` |
@@ -62,7 +63,7 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 **当前可执行链路**：`candidate submit` → GateDecision（人工 `approved` / `rejected`）→ `build`（固定 commit 快照 + 产物 hash + builder digest）→ `run --build-artifact` 正确性门禁 → `attention_warm_v1` 计时 → append-only RunRecord → ViewMetric / 稳定性派生 → ChartSpec → 只读 API（`/runs` `/views` `/charts` `/diagnosis` `/candidates` `/builds`）→ React 图表 / 候选区 / SVG 导出；`warp-gauge diagnose` 从 timing 父记录派生 timeline / profiling RunRecord 与 DiagnosticReport / RuleHit，经 `/diagnosis` 与前端下钻展示；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
 
-**当前阶段**：阶段 4 检索更新闭环已收尾（tag `v0.4.0`，代码/测试提交 `f7a8a3a` / `fc26be9`）；阶段 5 扩展组件任务卡已写，开工前需负责人确认首个组件与 shape 矩阵。本地 Triton 候选走完 candidate → gate → build → 门禁 → timing（`run_id=01a26afc-131d-7b3b-a53a-002f590f5804`，500 样本 / 5 轮，中位 0.08496 ms）；FlashAttention 候选因 py311/cu128 无二进制 wheel 被人工拒绝，pip 失败日志保留。`nsys 2026.6.1` / `ncu 2025.3.1` 已装在本机 WSL 用户目录，`ncu` 已取得真实 kernel 指标，但 `diagnose` 尚未自动解析（L8）。仍只代表当前单机。
+**当前阶段**：阶段 5 进行中：首个组件 GEMM（普通二维），方案 A 本地 Triton 适配器；5 shape / 3 dtype / 6 分布已确认并写入任务卡 §2。候选接入方式的缺陷与复查见 `docs/决策台账.md` D17，外部候选构建支持由 `docs/状态.md` §8 L9 跟踪。
 
 当前已建 `src/warp_gauge/`、`web/`、`recipes/`；`datasets/` 尚无实际用例，未建空壳。无 lint / 诊断命令；构建使用 `npm --prefix web run build`。
 
@@ -129,8 +130,11 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 | `src/warp_gauge/errors.py` | `ContractError`：统一 `{code, field, message}` 结构；manifest / records / charts / auxiliary 校验共用 |
 | `src/warp_gauge/manifest.py` | `ImplementationManifest@1` 校验、`impl_id`、`ManifestRegistry` |
 | `src/warp_gauge/environment.py` | `EnvironmentFingerprint@1`、`env_id`、缺失原因 |
-| `src/warp_gauge/correctness.py` | 5 shape × 6 分布 × dtype 门禁、SDPA 参考、确定性 / 捷径检测 |
-| `src/warp_gauge/measure.py` | `attention_warm_v1`、warmup、CUDA events、轮换、round 统计 |
+| `src/warp_gauge/components.py` | 组件注册表：shapes / 参考 / 容差 / 调用约定 / shape matrix |
+| `src/warp_gauge/distributions.py` | 6 种固定输入分布的确定性生成 |
+| `src/warp_gauge/gemm.py` | GEMM shape 矩阵、输入与 `reference_gemm_torch_mm@1`（torch.mm，禁 TF32） |
+| `src/warp_gauge/correctness.py` | 组件通用门禁：逐元素 / matrix 容差、分布、确定性、捷径检测；Attention 参考 |
+| `src/warp_gauge/measure.py` | `attention_warm_v1` / `gemm_warm_v1`、warmup、CUDA events、轮换、round 统计 |
 | `src/warp_gauge/records.py` | `RunRecord@1`、`RecordStore`（JSONL append-only）、`ArtifactStore`（内容寻址） |
 | `src/warp_gauge/views.py` | `ViewMetric@1`、`comparability_group`、round bootstrap CI |
 | `src/warp_gauge/stability.py` | 跨会话 / 日期覆盖、排序反转率、Spearman / Kendall、会话 bootstrap CI |
@@ -139,7 +143,7 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 | `src/warp_gauge/auxiliary.py` | 候选卡 / 闸门决定 / 构建产物 / 诊断报告 / shape matrix 契约校验 |
 | `src/warp_gauge/retrieval.py` | `CandidateStore` / `GateDecisionStore` / `BuildStore`、人工闸门派生、固定 commit 快照与隔离构建验证 |
 | `src/warp_gauge/api.py` | 只读 FastAPI：`/runs` `/views` `/charts` `/diagnosis` `/manifests` `/environment` `/candidates` `/builds` 及单项路由 |
-| `src/warp_gauge/adapters/` | `ADAPTERS` 注册表、manifest 工厂、Triton 前向实现 |
+| `src/warp_gauge/adapters/` | `ADAPTERS` 注册表、manifest 工厂、Triton Attention / GEMM 实现 |
 | `tests/check_docs.py` | 零依赖文档校验；`tests/test_docs.py` 以 `subprocess` 复用 |
 | `web/src/` | 只读前端：`App.tsx` 下钻 / 水印 / 导出，`charts.tsx` 图表渲染，`export.ts` SVG 导出，`format.ts` 纯格式化函数，`types.ts` 契约类型 |
 
@@ -191,10 +195,11 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 
 **recipe 契约与新增实现**：
 
-- `_load_recipe` 必填 `{component, shape_id, dtype, seed, distribution}`；`component` 只接受 `attention`，`shape_id` 必须在 `SHAPES` 中。`adapters` 可选；省略时跑 `ADAPTERS` 全部条目。
-- 注册表条目形如 `{manifest, invoke, adapter_version}`；`adapter_invoke` 按 `adapter_version` 解析。
-- `recipe["protocol"]` 当前**不被读取**：`command_run` 固定调用 `attention_warm_v1()`（`cli.py:159`），目前只有这一个协议。
-- 新增实现：在 `adapters/__init__.py` 加 manifest 工厂与 `invoke`，追加到 `ADAPTERS`，在 recipe 的 `adapters` 中引用其版本，然后跑门禁 + 真实 `run`；不改核心模块。
+- `_load_recipe` 必填 `{component, shape_id, dtype, seed, distribution}`；`component` 接受 `attention` / `gemm`，`shape_id` 必须在对应组件 `SHAPES` 中。`adapters` 可选；省略时跑该组件全部条目。
+- 注册表条目形如 `{manifest, invoke, adapter_version}`；`adapter_invoke` 按 `adapter_version` 解析；`run` 按 `manifest.component` 过滤适配器。
+- `recipe["protocol"]` 当前**不被读取**：协议由组件注册表固定（`attention_warm_v1` / `gemm_warm_v1`），目前各一个。
+- 新增组件：在 `components.py` 注册 shape / 参考 / 容差 / 调用约定，在 `adapters/` 加 manifest 工厂与 `invoke`，追加 `ADAPTERS`；`build` 的 `_BUILD_VERIFIERS` 按 `adapter_version` 增加验证器。
+- `/charts` 支持 `component` 查询参数（默认 `attention`）；`/views` 按 `(component, impl_id, dtype)` 分组。
 
 ### 4.3 文档校验的精确约束
 
@@ -212,6 +217,8 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 | `src/warp_gauge/canonical.py` | `tests/test_canonical.py` |
 | `src/warp_gauge/manifest.py` | `tests/test_manifest.py`（含重复 `impl_id` 冲突） |
 | `src/warp_gauge/environment.py` | 无直接单测；改 `probe` 字段时补测并跑 `.venv/bin/warp-gauge probe` |
+| `src/warp_gauge/components.py` / `distributions.py` | `tests/test_gemm.py` + `tests/test_correctness.py` |
+| `src/warp_gauge/gemm.py` / `adapters/triton_gemm.py` | `tests/test_gemm.py`（门禁、matrix 容差、组件隔离）+ 真实 `run` |
 | `src/warp_gauge/correctness.py` | `tests/test_correctness.py`（含故意失败、NaN/Inf、确定性、捷径） |
 | `src/warp_gauge/measure.py` | `tests/test_measure.py`（协议固定项、warmup、轮换、统计量） |
 | `src/warp_gauge/records.py` | `tests/test_records.py`（append-only、幂等、`record_hash`、血缘、内容寻址） |
@@ -260,7 +267,7 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 
 权威来源是 `docs/状态.md`；这里只留干活会用到的指针，不复述明细。
 
-- 当前阶段：阶段 4 已收尾（tag `v0.4.0`）；阶段 5 任务卡待负责人确认首个组件与 shape 矩阵后 `/start`。
+- 当前阶段：阶段 5 进行中（GEMM / 方案 A）；首个组件、矩阵、dtype、分布已确认并写入任务卡 §2。
 - 跨会话稳定性结论、成本账单：`—`（空态）。
 - 未获得：FlashAttention 可用构建（py311/cu128 无 wheel，候选被拒）、容器 digest、跨机稳定性、峰值带宽 / roofline。
 - 已装 `nsys 2026.6.1` / `ncu 2025.3.1`（`~/.local/bin`）；`ncu` 需 Windows 宿主开启 GPU 计数器权限，`diagnose` 尚未自动调用 / 解析其报告（L8）。

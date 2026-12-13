@@ -1,10 +1,29 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.8 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-12
+> **当前版本**：v0.9 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-13
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
+
+## [Unreleased] — 阶段 5 GEMM（进行中）
+
+### Added
+
+- GEMM 组件：5 shape（`gemm_min` / `gemm_odd` / `gemm_base` / `gemm_large` / `gemm_max`）、3 dtype、6 分布；`torch.mm` 参考（禁 TF32）；`gemm_warm_v1` 协议。
+- Triton GEMM 适配器（`triton_gemm@1`）与 `recipes/gemm_smoke.json`。
+- 组件注册表（`components.py`）与共享输入分布（`distributions.py`）；`run` 按 manifest 组件过滤适配器。
+- `/charts?component=...`、`/views` 按 `(component, impl_id, dtype)` 分组；前端组件选择器与按组件过滤的运行表。
+
+### Changed
+
+- GEMM 门禁使用 matrix 容差（`max_abs_diff <= atol + rtol * max|reference|`）；Attention 仍逐元素。
+- 参考输出非有限值记 `skipped + reason`（当前仅 `gemm_max / boundary_values` 的 fp16 参考溢出）；`passed` 报告允许带原因的 skipped 用例。
+
+### Known limits
+
+- 方案 A：候选为本仓库适配器，未经外部检索；外部源构建不支持。缺陷与复查见 `docs/决策台账.md` D17，跟踪项 `docs/状态.md` §8 L9。
+- 单会话 smoke 只证明链路，不构成跨会话 / 跨机稳定性。
 
 ## [0.4.0] - 2026-12-12
 
