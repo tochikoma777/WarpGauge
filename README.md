@@ -111,6 +111,14 @@ npm --prefix web run dev -- --host 127.0.0.1
 
 > 4 会话 / 2 日期，`stability_metric` 为 `available`：排序反转率 0.0、Spearman / Kendall 1.0；SDPA 会话 CI `[0.151232, 0.199712]`，Triton 会话 CI `[0.088560, 0.089744]`。仍只代表当前单机 4 会话，不构成跨机排名。
 
+阶段 5 GEMM 候选（方案 A，2026-12-13，单会话协议冒烟）：
+
+| 候选 | 构建 | 运行 | 结果 |
+|---|---|---|---|
+| `triton_gemm@1` @ `534fc6b` | `d130187a…`（`built`） | `run_id=01a26dec…` / `record_hash=7136e86d…` | 500 样本 / 5 轮，中位 `0.062672 ms`，p95 `0.084816 ms` |
+
+> 单会话只证明 GEMM 门禁 → 构建 → 计时链路，不声称跨会话 / 跨机稳定性；`gemm_max / boundary_values` 的 fp16 参考溢出记 `skipped + reason`，不算通过。
+
 ## 诊断归因
 
 诊断运行与 timing 运行分列：`diagnose` 以一条成功的 timing RunRecord 为父记录，写入新的 `timeline` / `profiling` RunRecord、`diagnostics.jsonl` 中的 `DiagnosticReport` / `RuleHit`，以及 `runs/<run_id>/timeline.json` 证据；不改写父记录，剖析数字不进入验收对比表。

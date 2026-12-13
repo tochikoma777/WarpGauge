@@ -20,6 +20,11 @@
 - GEMM 门禁使用 matrix 容差（`max_abs_diff <= atol + rtol * max|reference|`）；Attention 仍逐元素。
 - 参考输出非有限值记 `skipped + reason`（当前仅 `gemm_max / boundary_values` 的 fp16 参考溢出）；`passed` 报告允许带原因的 skipped 用例。
 
+### Data
+
+- 候选 `triton_gemm@1` @ `534fc6b`（Apache-2.0，public）：`candidate_id=9bfa31e5…`，人工闸门 `approved`；构建 `d130187a…`（`artifact_hash=3d27ba0e…`）；`run_id=01a26dec-5903-7d4b-b8bd-2d760b82e90d`、`record_hash=7136e86d…`、500 样本 / 5 轮、中位 `0.062672 ms`、p95 `0.084816 ms`。
+- 门禁：matrix 容差；fp32 / bf16 全通过，fp16 仅 `gemm_max / boundary_values` 因参考溢出记 `skipped`。
+
 ### Known limits
 
 - 方案 A：候选为本仓库适配器，未经外部检索；外部源构建不支持。缺陷与复查见 `docs/决策台账.md` D17，跟踪项 `docs/状态.md` §8 L9。
