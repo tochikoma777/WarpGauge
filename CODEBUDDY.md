@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.13 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-12
+> **当前版本**：v0.14 · **对应 tag**：`v0.4.0` · **生成日期**：2026-12-13
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -35,14 +35,18 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 | Nsight 工具版本 | `nsys --version` / `ncu --version`；采集示例与 Windows 计数器权限见 `docs/记录/数据源手册.md` §3.3 |
 | 只读 API | `.venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000` |
 | 候选 / 构建 API | `curl 'http://127.0.0.1:8000/candidates?include_private=true'`；`/builds` 同理 |
-| 前端依赖 | `npm --prefix web ci` |
+| 前端依赖 | `npm --prefix web ci`（Node.js 20 LTS；React 18 / Vite 5 / Vitest 2 / TypeScript 5.5） |
 | 前端开发服务器 | `npm --prefix web run dev -- --host 127.0.0.1`（需先启动 `serve`；Vite 代理到 8000） |
 | 前端单文件测试 | `npm --prefix web test -- src/format.test.ts` |
-| 前端测试 / 构建 | `npm --prefix web test -- --run` / `npm --prefix web run build` |
+| 前端测试 / 构建 | `npm --prefix web test`（脚本即 `vitest run`）/ `npm --prefix web run build`（含 `tsc --noEmit`） |
 | 前端覆盖率 | `npm --prefix web run coverage` |
 | 平台 lint / 诊断 | `—（lint 与诊断未实现，不得编造）` |
 
-**依赖口径**：Python 需 3.11（`pyproject.toml` 要求 `>=3.11,<4`）；`-e '.[dev]'` 会装好运行时依赖与 `pytest` / `httpx` / `pytest-cov`；`torch` / `triton` 属 `[gpu]`，CI 不装，相关测试模块靠 `pytest.importorskip` 跳过。前端命令均需 Node.js 20 LTS。
+**依赖口径**：Python 需 3.11（`pyproject.toml` 要求 `>=3.11,<4`）；`-e '.[dev]'` 会装好运行时依赖与 `pytest` / `httpx` / `pytest-cov`；`torch` / `triton` 属 `[gpu]`，CI 不装，相关测试模块靠 `pytest.importorskip` 跳过。本地真实测量需 `-e '.[gpu]'`；RTX 5060（sm_120）用上面的 cu128 index 装 torch，Linux x86_64 下 triton 通常随 torch wheel 带入，缺失时用 `.[gpu]` 补装。前端命令均需 Node.js 20 LTS。
+
+**路径与版本口径**：CLI 的 `--data` 默认 `tmp/runs`（`cli.py:39`，`tmp/` 已被忽略），省略时写到该目录；`pyproject.toml` 包版本恒为 `0.0.0`，阶段版本只看 git tag（当前 `v0.4.0`），不要从包版本判断阶段。
+
+**全新 clone 首跑**：建 venv 并装 `.[dev]` → `CI=1 python tests/check_docs.py` → `CI=1 python -m pytest tests/ -q`。无 torch 时正确性 / 测量模块自动跳过，其余应全绿；本地完整文档校验（不带 `CI=1`）要求两个未入库输入件存在，只由负责人执行。
 
 **`/start` 纪律**：先读 `docs/状态.md` 全文 → `CODEBUDDY.md` → 当前任务卡 §0 点名章节；禁止全量读长文档，经验库只按章节查。卡内阶段与状态不一致、无未完成任务卡、最大卡标「挂起」、或卡内引用缺失 → 停下上报，不自行开工。
 
@@ -157,7 +161,7 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 - `ViewMetric` 不落盘；`/views` 在每次请求时从 timing 记录派生（`api.py` 的 `list_views`）。`ChartSpec` 同样不落盘，`/charts` 从记录与 ViewMetric 派生。`DiagnosticReport` 落 `diagnostics.jsonl`，API 只读派生、不回写记录。
 - 完整只读路由：`/health` `/environment` `/runs` `/runs/{run_id}` `/views` `/charts` `/charts/{chart_id}` `/diagnosis` `/diagnosis/{diag_id}` `/manifests` `/manifests/{impl_id}` `/candidates` `/candidates/{candidate_id}` `/builds` `/builds/{build_artifact_id}`；列表与单项路由都接受 `include_private`，`/diagnosis` 另接受 `run_id` / `impl_id` / `rule_id`。候选与构建按候选 `visibility` 过滤；构建的可见性取自其候选。
 - `candidate decide` 只追加决定，不修改原候选卡；最新决定生效，`rejected` 必须写原因，`approved` / `pending` 的 `reason` 必须为 null。候选卡上的 `gate_status` 只是提交态。
-- `build` 仅接受最新决定为 `approved` 的候选；要求 `fixed_commit` 等于当前 `HEAD`，用 `git archive` 取 `src/warp_gauge` 快照，记录 `artifact_hash` 与 `builder_digest`，并在临时目录导入并执行一次 Triton kernel；构建失败 / 跳过写 `reason`，不写最终 manifest。
+- `build` 仅接受最新决定为 `approved` 的候选；要求 `fixed_commit` 等于当前 `HEAD`，用 `git archive` 取 `src/warp_gauge` 快照，记录 `artifact_hash` 与 `builder_digest`，并在临时目录导入并执行一次 Triton kernel；构建失败 / 跳过写 `reason`，不写最终 manifest。快照取自 commit，**未提交改动不会被构建或测量**，改完代码先提交再 build。
 - `run --build-artifact` 只测量该构建的最终 manifest，忽略 recipe 的 `adapters` 列表；构建状态非 `built` 或闸门不再是 `approved` 时直接停止。
 - `diagnose` 需要 `--parent-run` 指向已成功的 timing 记录；recipe 的 dtype / shape / distribution 必须与父记录一致，否则停止。`cuda_events` 记录 100 次事件区间（默认 warmup 25）；`nsys` / `ncu` 已装在 `~/.local/bin`，但当前仍只探测版本并落 `not_available + reason`，尚未调用/解析真实报告（L8）。
 - 默认隐藏 `private` / `closed` 记录，带 `include_private=true` 才返回；最小前端固定带该参数（`web/src/App.tsx:15`）。
@@ -221,8 +225,8 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 | `src/warp_gauge/cli.py` | 无直接单测；至少跑真实 `run` / `diagnose` / `candidate` / `build` / `serve` 并保留输出证据 |
 | `src/warp_gauge/adapters/` | `tests/test_correctness.py` + `tests/test_measure.py` + 真实 `run`；新实现不改核心代码 |
 | `web/src/format.ts` | `npm --prefix web test -- src/format.test.ts` |
-| `web/src/App.tsx` / `charts.tsx` | `npm --prefix web test -- --run`（jsdom DOM 断言：水印、失败点、空态、导出入口、候选闸门 / 构建状态） |
-| `web/src/export.ts` | `npm --prefix web test -- --run`（SVG 序列化与 private / closed 过滤） |
+| `web/src/App.tsx` / `charts.tsx` | `npm --prefix web test`（jsdom DOM 断言：水印、失败点、空态、导出入口、候选闸门 / 构建状态） |
+| `web/src/export.ts` | `npm --prefix web test`（SVG 序列化与 private / closed 过滤） |
 | `web/src/main.tsx` | `npm --prefix web run build`；浏览器截图仍未采集 |
 
 ### 4.5 测试与 CI 事实
@@ -230,7 +234,7 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 - `tests/conftest.py` 把 `src/` 插入 `sys.path`，pytest 不依赖 editable install；但 API 测试需要安装 `fastapi` / `httpx`。
 - `tests/test_correctness.py`、`tests/test_measure.py` 用 `pytest.importorskip("torch")`；CI 只装 `.[dev]`，不装 torch，整模块跳过；CUDA 用例再加 `skipif`。
 - `CI=1` 只影响 `tests/check_docs.py` 跳过两个未入库输入件；`pytest` 仍全量收集，缺 torch 的模块自然跳过。
-- **阶段 4 本地实测**：Python 77 项 + Vitest 11 项；CI 的 Python 项数少于 77（torch 模块跳过）。覆盖率 pytest 78%、vitest 64.17%（2026-12-12）。项数与覆盖率以当次 `pytest --collect-only` / 测试运行为准，不在文档中作为长期结论。
+- **测试规模与覆盖率**：不作为长期结论；以当次 `pytest --collect-only -q` 与 `npm --prefix web run coverage` 输出为准。CI 的 Python 收集项少于本地（torch 模块整体跳过），两边数字不可直接对比。
 
 ## 5. 每阶段收尾
 
@@ -250,25 +254,15 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 
 ## 6. 文档体系
 
-| 问题 | 文档 |
-|---|---|
-| 我要什么、哪些已拍板 | `docs/参考/原始需求.md` |
-| 为什么这么定、代价、推翻判据 | `docs/决策台账.md` |
-| 系统长什么样、为什么 | `docs/设计方案.md` |
-| 怎么干活、红线、DoD、验收 | `docs/执行手册.md` |
-| 文档版本 ↔ tag | `docs/文档维护日志.md` |
-| 现在到哪、下一步 | `docs/状态.md` |
-| 这一阶段做什么 | `docs/任务卡/` |
-| 验收快照 | `docs/记录/验收报告/` |
-| 真实返回 / 时间事实 / 成本 / 原则 / 全景 | `docs/记录/` 下对应占位文档 |
+不在此维护第二份索引：按问题找文档看 `README.md` 的「文档」表；当前阶段、任务卡与验收报告看 `docs/状态.md` §4。新增 / 重命名核心文档时，两份索引与 `tests/check_docs.py` 的 `REQUIRED_PATHS` / `HEADER_DOCS` 一起改。
 
-## 7. 空态登记
+## 7. 当前空态与阶段事实
 
-- `—`：跨会话稳定性结论、成本账单。
-- 代码 tag：`v0.4.0`（阶段 4，代码/测试提交 `f7a8a3a` / `fc26be9`）；`v0.3.0` 为阶段 3，`v0.2.0` 为阶段 2，`v0.1.0` 为阶段 1。
-- 验收报告：阶段 -1、阶段 0、阶段 1、阶段 2、阶段 3、阶段 4 报告均已归档于 `docs/记录/验收报告/`。
-- 测试（阶段 4）：Python 77 项（文档 + 契约 + 记录 + 视图 + 稳定性 + 图表 + 门禁 + 测量 + 诊断 + API + 候选 / 闸门 / 构建）+ 前端 Vitest 11 项；覆盖率 pytest 78% / vitest 64.17%。
-- 已装：`nsys 2026.6.1` / `ncu 2025.3.1` 在 `~/.local/opt`，入口 `~/.local/bin`；`ncu` 需 Windows 宿主开启 GPU 计数器权限。尚未自动接入诊断链路（L8）。
-- 未获得：FlashAttention 可用二进制或源码构建（py311/cu128 `No matching distribution`，候选被拒绝）；容器 digest；跨机稳定性 / 更多会话；峰值带宽与 roofline。
-- 已实现：`warp-gauge probe` / `run` / `diagnose` / `serve` / `candidate submit|decide` / `build`、`run --build-artifact`、只读 API（`/runs` `/views` `/charts` `/diagnosis` `/manifests` `/environment` `/candidates` `/builds`）、`cuda_events` timeline 诊断与 2 条规则命中、ChartSpec 五图 + roofline 空态、SVG 公开导出、DOM 测试、候选 / 闸门 / 构建链路。
+权威来源是 `docs/状态.md`；这里只留干活会用到的指针，不复述明细。
+
+- 当前阶段：阶段 4 已收尾（tag `v0.4.0`）；阶段 5 任务卡待负责人确认首个组件与 shape 矩阵后 `/start`。
+- 跨会话稳定性结论、成本账单：`—`（空态）。
+- 未获得：FlashAttention 可用构建（py311/cu128 无 wheel，候选被拒）、容器 digest、跨机稳定性、峰值带宽 / roofline。
+- 已装 `nsys 2026.6.1` / `ncu 2025.3.1`（`~/.local/bin`）；`ncu` 需 Windows 宿主开启 GPU 计数器权限，`diagnose` 尚未自动调用 / 解析其报告（L8）。
+- 测试项数、覆盖率、历史 tag 与验收报告见 `docs/状态.md` 与 `docs/记录/验收报告/`。
 - 开发期恢复依据：状态 + 规约 + 命令 + 任务卡；不依赖启动期输入件。
