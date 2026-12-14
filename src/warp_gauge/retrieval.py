@@ -326,14 +326,15 @@ def _verify_snapshot(snapshot: bytes, adapter_version: str | None) -> tuple[bool
                 return False, "could not load the snapshot module"
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
+            function = getattr(module, function_name)
             if kind == "attention":
                 q = torch.randn(1, 1, 4, 64, device="cuda", dtype=torch.float16)
-                out = module.triton_attention(q, q, q, causal=False)
+                out = function(q, q, q, causal=False)
                 expected = q.shape
             else:
                 a = torch.randn(32, 32, device="cuda", dtype=torch.float16)
                 b = torch.randn(32, 32, device="cuda", dtype=torch.float16)
-                out = module.triton_gemm(a, b)
+                out = function(a, b)
                 expected = (32, 32)
             torch.cuda.synchronize()
             if out.shape != expected:
