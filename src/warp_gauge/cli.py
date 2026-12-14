@@ -12,7 +12,12 @@ from typing import Any
 from .adapters import ADAPTERS, adapter_invoke
 from .canonical import canonical_json, content_id
 from .components import COMPONENTS, get_component, shape_for, shape_matrix_id
-from .correctness import evaluate_dtype, validate_report
+from .correctness import (
+    evaluate_dtype,
+    shape_supported,
+    skipped_dtype_report,
+    validate_report,
+)
 from .diagnosis import (
     DiagnosticStore,
     build_report,
@@ -29,6 +34,7 @@ from .retrieval import (
     RetrievalStore,
     build_candidate,
     built_manifest,
+    external_invoke,
     load_candidate_file,
 )
 
@@ -119,9 +125,13 @@ def _adapter_from_build(data_dir: Path, build_artifact_id: str) -> dict[str, Any
     candidate_id = manifest.get("extensions", {}).get("candidate_id")
     if candidate_id and store.decisions.status(candidate_id) != "approved":
         raise SystemExit(f"candidate {candidate_id} is not approved for measurement")
+    if manifest.get("extensions", {}).get("external"):
+        invoke = external_invoke(data_dir, build_artifact_id, manifest)
+    else:
+        invoke = adapter_invoke(manifest["adapter_version"])
     return {
         "manifest": manifest,
-        "invoke": adapter_invoke(manifest["adapter_version"]),
+        "invoke": invoke,
         "adapter_version": manifest["adapter_version"],
     }
 
@@ -163,29 +173,49 @@ def command_run(args: argparse.Namespace) -> int:
     reports: dict[str, dict[str, dict[str, Any]]] = {}
     passing: list[dict[str, Any]] = []
     for adapter in adapters:
-        impl_id = implementation_id(adapter["manifest"])
+        manifest = adapter["manifest"]
+        impl_id = implementation_id(manifest)
         impl_reports: dict[str, dict[str, Any]] = {}
-        ok = True
+        declared = set(manifest.get("dtype_support") or [])
+        constraints = manifest.get("shape_constraints") or {}
+        unsupported_shapes = {
+            item["shape_id"]: "shape not declared in manifest shape_constraints"
+            for item in spec.shapes
+            if not shape_supported(item, constraints)
+        }
+        ok = dtype in declared and shape["shape_id"] not in unsupported_shapes
         for gate_dtype in ("fp32", "fp16", "bf16"):
-            report = evaluate_dtype(
-                impl_id=impl_id,
-                dtype=gate_dtype,
-                candidate=adapter["invoke"],
-                seed=0,
-                shapes=spec.shapes,
-                reference=spec.reference,
-                inputs=spec.generate,
-                call_kwargs=spec.call_kwargs,
-                tolerances=spec.tolerances,
-                input_names=spec.input_names,
-                component=component,
-                reference_name=spec.reference_id,
-                shape_matrix_id_value=shape_matrix_id(component, seed),
-                tolerance_scope=spec.tolerance_scope,
-            )
+            if gate_dtype not in declared:
+                report = skipped_dtype_report(
+                    impl_id=impl_id,
+                    dtype=gate_dtype,
+                    component=component,
+                    reference_name=spec.reference_id,
+                    shape_matrix_id_value=shape_matrix_id(component, seed),
+                    tolerances=spec.tolerances,
+                    tolerance_scope=spec.tolerance_scope,
+                )
+            else:
+                report = evaluate_dtype(
+                    impl_id=impl_id,
+                    dtype=gate_dtype,
+                    candidate=adapter["invoke"],
+                    seed=0,
+                    shapes=spec.shapes,
+                    reference=spec.reference,
+                    inputs=spec.generate,
+                    call_kwargs=spec.call_kwargs,
+                    tolerances=spec.tolerances,
+                    input_names=spec.input_names,
+                    component=component,
+                    reference_name=spec.reference_id,
+                    shape_matrix_id_value=shape_matrix_id(component, seed),
+                    tolerance_scope=spec.tolerance_scope,
+                    unsupported_shapes=unsupported_shapes,
+                )
             validate_report(report)
             impl_reports[gate_dtype] = report
-            if report["status"] != "passed":
+            if gate_dtype in declared and report["status"] != "passed":
                 ok = False
         reports[impl_id] = impl_reports
         if ok:

@@ -214,6 +214,7 @@ export type BuildArtifact = {
   reason: string | null;
   visibility: Visibility;
   candidate_gate_status: GateStatus;
+  extensions?: Record<string, unknown>;
 };
 
 export type RuleHit = {

@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
+from .cublas_gemm import cublas_gemm
 from .triton_attention import triton_attention
 from .triton_gemm import triton_gemm
 from ..correctness import reference_attention
@@ -13,6 +14,7 @@ from ..correctness import reference_attention
 TRITON_ADAPTER_VERSION = "triton_attention_fwd@1"
 SDPA_ADAPTER_VERSION = "sdpa_math_wrapper@1"
 TRITON_GEMM_ADAPTER_VERSION = "triton_gemm@1"
+CUBLAS_GEMM_ADAPTER_VERSION = "cublas_torch_mm@1"
 
 
 def _repo_commit() -> str | None:
@@ -101,6 +103,17 @@ def triton_gemm_manifest() -> dict[str, Any]:
     )
 
 
+def cublas_gemm_manifest() -> dict[str, Any]:
+    return manifest(
+        name="cublas-torch-mm",
+        language="python",
+        adapter_version=CUBLAS_GEMM_ADAPTER_VERSION,
+        component="gemm",
+        shape_constraints={"M": [1, 17, 512, 2048, 4096], "N": [1, 19, 512, 2048, 4096], "K": [1, 23, 512, 2048, 4096]},
+        alignment_constraints={},
+    )
+
+
 def sdpa_invoke(q, k, v, *, causal: bool, scale: float | None = None):
     return reference_attention(q, k, v, causal=causal, scale=scale)
 
@@ -111,6 +124,10 @@ def triton_invoke(q, k, v, *, causal: bool, scale: float | None = None):
 
 def triton_gemm_invoke(a, b):
     return triton_gemm(a, b)
+
+
+def cublas_gemm_invoke(a, b):
+    return cublas_gemm(a, b)
 
 
 ADAPTERS: list[dict[str, Any]] = [
@@ -128,6 +145,11 @@ ADAPTERS: list[dict[str, Any]] = [
         "manifest": triton_gemm_manifest(),
         "invoke": triton_gemm_invoke,
         "adapter_version": TRITON_GEMM_ADAPTER_VERSION,
+    },
+    {
+        "manifest": cublas_gemm_manifest(),
+        "invoke": cublas_gemm_invoke,
+        "adapter_version": CUBLAS_GEMM_ADAPTER_VERSION,
     },
 ]
 

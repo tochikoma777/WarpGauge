@@ -270,6 +270,13 @@ export default function App() {
                                 ? `产物 ${shortHash(build.artifact_hash)}`
                                 : "—")}
                           </div>
+                          {build.extensions?.entry_path ? (
+                            <div data-testid="build-source">
+                              {String(build.extensions.source_url ?? "")} ·{" "}
+                              {String(build.extensions.entry_path)} ·{" "}
+                              {String(build.extensions.entry_function ?? "")}
+                            </div>
+                          ) : null}
                         </li>
                       ))}
                     </ul>

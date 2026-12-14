@@ -151,6 +151,55 @@ def _shortcut(
     return flags
 
 
+def shape_supported(shape: dict[str, Any], constraints: Any) -> bool:
+    """Check a shape against manifest shape_constraints (list membership / equality)."""
+    if not isinstance(constraints, dict):
+        return True
+    for key, allowed in constraints.items():
+        if key not in shape:
+            continue
+        if isinstance(allowed, list):
+            if shape[key] not in allowed:
+                return False
+        elif shape[key] != allowed:
+            return False
+    return True
+
+
+def skipped_dtype_report(
+    *,
+    impl_id: str,
+    dtype: str,
+    component: str,
+    reference_name: str,
+    shape_matrix_id_value: str,
+    tolerances: dict[str, dict[str, float]],
+    tolerance_scope: str = "elementwise",
+    reason: str = "dtype not declared in manifest dtype_support",
+) -> dict[str, Any]:
+    report = {
+        "schema_version": SCHEMA_VERSION,
+        "report_id": "",
+        "impl_id": impl_id,
+        "reference_id": content_id({"name": reference_name}),
+        "shape_matrix_id": shape_matrix_id_value,
+        "dtype": dtype,
+        "tolerances": tolerances[dtype],
+        "results": [],
+        "nan_inf": {"status": "skipped"},
+        "determinism": {},
+        "shortcut_flags": {},
+        "status": "skipped",
+        "unavailable_reasons": {"dtype": reason},
+        "extensions": {
+            "component": component,
+            "tolerance_scope": tolerance_scope,
+        },
+    }
+    report["report_id"] = _report_id(report)
+    return report
+
+
 def evaluate_dtype(
     *,
     impl_id: str,
@@ -168,6 +217,7 @@ def evaluate_dtype(
     reference_name: str = REFERENCE_ID,
     shape_matrix_id_value: str | None = None,
     tolerance_scope: str = "elementwise",
+    unsupported_shapes: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run the full shape × distribution gate for one dtype."""
     require_torch()
@@ -185,6 +235,23 @@ def evaluate_dtype(
     all_skipped = True
 
     for shape_index, shape in enumerate(shapes):
+        unsupported_reason = (unsupported_shapes or {}).get(shape["shape_id"])
+        if unsupported_reason:
+            for distribution_index, distribution in enumerate(distributions):
+                results.append(
+                    {
+                        "shape_id": shape["shape_id"],
+                        "distribution": distribution,
+                        "dtype": dtype,
+                        "seed": seed + shape_index * 100 + distribution_index,
+                        "status": "skipped",
+                        "reason": unsupported_reason,
+                        "max_abs_diff": None,
+                        "max_rel_diff": None,
+                        "shortcut_flags": {},
+                    }
+                )
+            continue
         for distribution_index, distribution in enumerate(distributions):
             case_seed = seed + shape_index * 100 + distribution_index
             tensors = inputs_fn(shape, distribution, case_seed, dtype)

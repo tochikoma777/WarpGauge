@@ -186,7 +186,17 @@ BUILD_FIELDS = {
 
 def validate_build_artifact(payload: dict[str, Any]) -> dict[str, Any]:
     payload = _object(payload, "build_artifact")
-    _fields(payload, BUILD_FIELDS, "build_artifact")
+    unknown = set(payload) - (BUILD_FIELDS | {"extensions"})
+    if unknown:
+        _fail("build_artifact", f"unknown field(s): {sorted(unknown)}")
+    missing = BUILD_FIELDS - set(payload)
+    if missing:
+        _fail("build_artifact", f"missing field(s): {sorted(missing)}")
+    if "extensions" in payload:
+        extensions = payload["extensions"]
+        if not isinstance(extensions, dict):
+            _fail("extensions", "expected object")
+        _finite(extensions, "extensions")
     _hash(payload["build_artifact_id"], "build_artifact_id")
     _hash(payload["candidate_id"], "candidate_id")
     _hash(payload["impl_id"], "impl_id")
