@@ -346,3 +346,54 @@ def test_external_build_rejects_snapshot_hash_mismatch(tmp_path, monkeypatch):
     build = build_candidate(tmp_path, card["candidate_id"])
     assert build["status"] == "failed"
     assert "snapshot hash mismatch" in build["reason"]
+
+
+def test_external_github_files_build_uses_declared_paths(tmp_path, monkeypatch):
+    store = RetrievalStore(tmp_path)
+    card, _ = store.submit(
+        external_candidate_payload(
+            source_mode="github_files", include_paths=["kernel.py"]
+        )
+    )
+    approve(store, card["candidate_id"])
+    files = {
+        "kernel.py": b"def gemm(a, b):\n    return a + b\n",
+        "LICENSE": b"MIT License\n",
+    }
+    monkeypatch.setattr(
+        "warp_gauge.retrieval._fetch_github_file",
+        lambda owner, repo, commit, path: (
+            (files[path], "") if path in files else (None, "HTTPError: HTTP Error 404")
+        ),
+    )
+    monkeypatch.setattr(
+        "warp_gauge.retrieval._verify_external_snapshot",
+        lambda snapshot, spec: (True, "external entry compiled and produced finite output"),
+    )
+    build = build_candidate(tmp_path, card["candidate_id"])
+    assert build["status"] == "built"
+    assert build["extensions"]["source_mode"] == "github_files"
+    assert build["extensions"]["snapshot_paths"] == ["LICENSE", "kernel.py"]
+    manifest = built_manifest(tmp_path, build["build_artifact_id"])
+    assert manifest["extensions"]["external"]["source_mode"] == "github_files"
+    assert manifest["extensions"]["external"]["snapshot_paths"] == ["LICENSE", "kernel.py"]
+
+
+def test_external_github_files_missing_path_fails(tmp_path, monkeypatch):
+    store = RetrievalStore(tmp_path)
+    card, _ = store.submit(
+        external_candidate_payload(
+            source_mode="github_files", include_paths=["kernel.py"]
+        )
+    )
+    approve(store, card["candidate_id"])
+    monkeypatch.setattr(
+        "warp_gauge.retrieval._fetch_github_file",
+        lambda owner, repo, commit, path: (
+            (b"MIT License\n", "") if path == "LICENSE" else (None, "HTTPError: HTTP Error 404")
+        ),
+    )
+    build = build_candidate(tmp_path, card["candidate_id"])
+    assert build["status"] == "failed"
+    assert "external source fetch failed" in build["reason"]
+    assert "kernel.py" in build["reason"]
