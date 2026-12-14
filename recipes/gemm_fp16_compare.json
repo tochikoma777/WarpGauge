@@ -1,0 +1,9 @@
+{
+  "component": "gemm",
+  "shape_id": "gemm_base",
+  "dtype": "fp16",
+  "seed": 0,
+  "distribution": "normal",
+  "protocol": "gemm_warm_v1",
+  "adapters": ["triton_gemm@1", "cublas_torch_mm@1"]
+}

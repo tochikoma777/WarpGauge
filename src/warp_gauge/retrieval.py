@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import gzip
 import importlib
+import importlib.metadata
 import importlib.util
 import io
 import json
@@ -393,6 +394,13 @@ def _is_external_candidate(candidate: dict[str, Any]) -> bool:
     return candidate.get("source_type") != "local" and not source_url.startswith("local://")
 
 
+def _dist_version(name: str) -> str | None:
+    try:
+        return importlib.metadata.version(name)
+    except Exception:  # noqa: BLE001 - optional dependency may be absent
+        return None
+
+
 def _external_spec(candidate: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     extensions = candidate.get("extensions", {})
     source_url = candidate.get("source_url")
@@ -739,7 +747,7 @@ def _make_cutlass_sm120_invoke(kernel_cls):
         a_gpu.squeeze(-1).copy_(a)
         b_gpu.squeeze(-1).copy_(b.T)
         compiled(a_cute, b_cute, c_cute, stream)
-        return c_gpu.squeeze(-1)
+        return c_gpu.squeeze(-1).clone()
 
     return invoke
 
@@ -871,6 +879,8 @@ def _build_external_candidate(
     }
     if spec["source_mode"] == "github_files":
         descriptor["include_paths"] = spec["include_paths"]
+    if spec["call_style"] == "cutlass_sm120_gemm":
+        descriptor["cutlass_dsl"] = _dist_version("nvidia-cutlass-dsl")
     builder_digest = "sha256:" + sha256_hex(canonical_json(descriptor))
     prebuild = _external_manifest(
         candidate,
