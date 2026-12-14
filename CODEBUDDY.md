@@ -45,7 +45,7 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 
 **依赖口径**：Python 需 3.11（`pyproject.toml` 要求 `>=3.11,<4`）；`-e '.[dev]'` 会装好运行时依赖与 `pytest` / `httpx` / `pytest-cov`；`torch` / `triton` 属 `[gpu]`，CI 不装，相关测试模块靠 `pytest.importorskip` 跳过。本地真实测量需 `-e '.[gpu]'`；RTX 5060（sm_120）用上面的 cu128 index 装 torch，Linux x86_64 下 triton 通常随 torch wheel 带入，缺失时用 `.[gpu]` 补装。前端命令均需 Node.js 20 LTS。
 
-**路径与版本口径**：CLI 的 `--data` 默认 `tmp/runs`（`cli.py:39`，`tmp/` 已被忽略），省略时写到该目录；`pyproject.toml` 包版本恒为 `0.0.0`，阶段版本只看 git tag（当前 `v0.4.0`），不要从包版本判断阶段。
+**路径与版本口径**：CLI 的 `--data` 默认 `tmp/runs`（`cli.py:35`，`tmp/` 已被忽略），省略时写到该目录；`pyproject.toml` 包版本恒为 `0.0.0`，阶段版本只看 git tag（当前 `v0.5.0`），不要从包版本判断阶段。
 
 **全新 clone 首跑**：建 venv 并装 `.[dev]` → `CI=1 python tests/check_docs.py` → `CI=1 python -m pytest tests/ -q`。无 torch 时正确性 / 测量模块自动跳过，其余应全绿；本地完整文档校验（不带 `CI=1`）要求两个未入库输入件存在，只由负责人执行。
 
@@ -161,14 +161,14 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 
 检索链路：CandidateCard（声称值标 `unreproduced`）→ GateDecision（人工 approved / rejected；拒绝写原因）→ `warp-gauge build`（只接受 approved）→ 固定 commit 快照 + builder digest + 构建验证 → 预构建 Manifest（`build_artifact_id=null`）→ 最终 Manifest（回指 build）→ `warp-gauge run --build-artifact` → 正确性门禁 → timing RunRecord。既有 RunRecord / 诊断 / ChartSpec 不被改写。
 
-- `--no-gate` 在命令分发前被拒绝（`cli.py:706-708`）；没有候选过门禁时退出码 `2` 且不写计时记录（`cli.py:187-189`）。
+- `--no-gate` 在命令分发前被拒绝（`cli.py:725-727`）；没有候选过门禁时退出码 `2` 且不写计时记录（`cli.py:200-202`）。
 - `ViewMetric` 不落盘；`/views` 在每次请求时从 timing 记录派生（`api.py` 的 `list_views`）。`ChartSpec` 同样不落盘，`/charts` 从记录与 ViewMetric 派生。`DiagnosticReport` 落 `diagnostics.jsonl`，API 只读派生、不回写记录。
 - 完整只读路由：`/health` `/environment` `/runs` `/runs/{run_id}` `/views` `/charts` `/charts/{chart_id}` `/diagnosis` `/diagnosis/{diag_id}` `/manifests` `/manifests/{impl_id}` `/candidates` `/candidates/{candidate_id}` `/builds` `/builds/{build_artifact_id}`；列表与单项路由都接受 `include_private`，`/diagnosis` 另接受 `run_id` / `impl_id` / `rule_id`。候选与构建按候选 `visibility` 过滤；构建的可见性取自其候选。
 - `candidate decide` 只追加决定，不修改原候选卡；最新决定生效，`rejected` 必须写原因，`approved` / `pending` 的 `reason` 必须为 null。候选卡上的 `gate_status` 只是提交态。
 - `build` 仅接受最新决定为 `approved` 的候选；要求 `fixed_commit` 等于当前 `HEAD`，用 `git archive` 取 `src/warp_gauge` 快照，记录 `artifact_hash` 与 `builder_digest`，并在临时目录导入并执行一次 Triton kernel；构建失败 / 跳过写 `reason`，不写最终 manifest。快照取自 commit，**未提交改动不会被构建或测量**，改完代码先提交再 build。
 - `run --build-artifact` 只测量该构建的最终 manifest，忽略 recipe 的 `adapters` 列表；构建状态非 `built` 或闸门不再是 `approved` 时直接停止。
 - `diagnose` 需要 `--parent-run` 指向已成功的 timing 记录；recipe 的 dtype / shape / distribution 必须与父记录一致，否则停止。`cuda_events` 记录 100 次事件区间（默认 warmup 25）；`nsys` / `ncu` 已装在 `~/.local/bin`，但当前仍只探测版本并落 `not_available + reason`，尚未调用/解析真实报告（L8）。
-- 默认隐藏 `private` / `closed` 记录，带 `include_private=true` 才返回；最小前端固定带该参数（`web/src/App.tsx:15`）。
+- 默认隐藏 `private` / `closed` 记录，带 `include_private=true` 才返回；最小前端固定带该参数（`web/src/App.tsx:20`）。
 - Vite dev server 代理 `/runs` `/views` `/charts` `/manifests` `/environment` `/health` 到 `127.0.0.1:8000`。
 
 ```
