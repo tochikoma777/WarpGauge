@@ -25,6 +25,7 @@ import tempfile
 import urllib.request
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import quote
 
 from .auxiliary import (
     normalize_candidate_card,
@@ -433,7 +434,7 @@ def _external_spec(candidate: dict[str, Any]) -> tuple[dict[str, Any] | None, st
         return None, "external source requires extensions.component attention or gemm"
     call_style = extensions.get("call_style")
     valid_styles = {
-        "gemm": {"gemm", "gemm_bmm"},
+        "gemm": {"gemm", "gemm_bmm", "cutlass_sm120_gemm"},
         "attention": {"attention", "attention_positional"},
     }
     if call_style not in valid_styles[component]:
@@ -441,6 +442,27 @@ def _external_spec(candidate: dict[str, Any]) -> tuple[dict[str, Any] | None, st
     language = extensions.get("language")
     if language not in {"python", "triton", "cuda_cpp", "cutlass", "hip"}:
         return None, "external source requires a valid extensions.language"
+    source_mode = extensions.get("source_mode", "tarball")
+    if source_mode not in {"tarball", "github_files"}:
+        return None, "extensions.source_mode must be tarball or github_files"
+    include_paths: list[str] = []
+    if source_mode == "github_files":
+        raw_paths = extensions.get("include_paths")
+        if not isinstance(raw_paths, list) or not raw_paths:
+            return None, "source_mode=github_files requires extensions.include_paths"
+        for item in raw_paths:
+            if (
+                not isinstance(item, str)
+                or not item
+                or item.startswith("/")
+                or ".." in PurePosixPath(item).parts
+            ):
+                return None, "extensions.include_paths must contain safe relative paths"
+            include_paths.append(item)
+        for required in (license_text_ref, entry_path):
+            if required not in include_paths:
+                include_paths.append(required)
+        include_paths = sorted(set(include_paths))
     dtype_support = extensions.get("dtype_support")
     if (
         not isinstance(dtype_support, list)
@@ -482,6 +504,8 @@ def _external_spec(candidate: dict[str, Any]) -> tuple[dict[str, Any] | None, st
             "expected_snapshot_hash": expected_hash,
             "build_dependencies": build_dependencies,
             "name": name,
+            "source_mode": source_mode,
+            "include_paths": include_paths,
         },
         "",
     )
@@ -497,6 +521,27 @@ def _fetch_external_tarball(source_url: str, commit: str) -> tuple[bytes | None,
         url,
         headers={
             "Accept": "application/vnd.github+json",
+            "User-Agent": "warp-gauge",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return response.read(), ""
+    except Exception as exc:  # noqa: BLE001 - failure is preserved as build evidence
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+def _fetch_github_file(
+    owner: str, repo: str, commit: str, path: str
+) -> tuple[bytes | None, str]:
+    url = (
+        f"https://api.github.com/repos/{owner}/{repo}/contents/"
+        f"{quote(path)}?ref={commit}"
+    )
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github.raw",
             "User-Agent": "warp-gauge",
         },
     )
@@ -623,6 +668,92 @@ def _call_external(function, call_style: str, *tensors, **kwargs):
     return function(*tensors, causal, scale)
 
 
+def _make_cutlass_sm120_invoke(kernel_cls):
+    cache: dict[tuple[Any, ...], tuple[Any, ...]] = {}
+
+    def invoke(a, b):
+        try:
+            import cutlass
+            import cutlass.cute as cute
+            import cutlass.torch as cutlass_torch
+        except Exception as exc:  # noqa: BLE001 - missing pinned dependency
+            raise RuntimeError(
+                f"nvidia-cutlass-dsl==4.9.0 is required for cutlass_sm120_gemm: {exc}"
+            ) from exc
+        if torch is None:
+            raise RuntimeError("torch is required for cutlass_sm120_gemm")
+        dtype_map = {
+            torch.float16: cutlass.Float16,
+            torch.bfloat16: cutlass.BFloat16,
+        }
+        cutlass_dtype = dtype_map.get(a.dtype)
+        if cutlass_dtype is None or a.dtype != b.dtype:
+            raise TypeError(f"unsupported cutlass_sm120_gemm dtype: {a.dtype}/{b.dtype}")
+        key = (tuple(a.shape), tuple(b.shape), a.dtype)
+        if key not in cache:
+            a_ref = a.unsqueeze(-1).contiguous()
+            b_ref = b.T.unsqueeze(-1).contiguous()
+            c_ref = torch.empty(
+                (a.shape[0], b.shape[1], 1), device=a.device, dtype=a.dtype
+            )
+            a_cute, a_gpu = cutlass_torch.cute_tensor_like(
+                a_ref, cutlass_dtype, True, 16
+            )
+            b_cute, b_gpu = cutlass_torch.cute_tensor_like(
+                b_ref, cutlass_dtype, True, 16
+            )
+            c_cute, c_gpu = cutlass_torch.cute_tensor_like(
+                c_ref, cutlass_dtype, True, 16
+            )
+            kernel = kernel_cls(cutlass.Float32, (128, 128, 64), 4)
+            max_active_clusters = cutlass.utils.HardwareInfo().get_max_active_clusters(1)
+            stream = cutlass_torch.default_stream()
+            try:
+                compiled = cute.compile(
+                    kernel, a_cute, b_cute, c_cute, max_active_clusters, stream
+                )
+            except Exception as exc:  # noqa: BLE001 - compilation failure is informative
+                raise RuntimeError(
+                    f"cutlass_sm120_gemm compile failed: {type(exc).__name__}: {exc}"
+                ) from exc
+            cache[key] = (
+                a_cute,
+                b_cute,
+                c_cute,
+                c_gpu,
+                compiled,
+                stream,
+                a_gpu,
+                b_gpu,
+            )
+        (
+            a_cute,
+            b_cute,
+            c_cute,
+            c_gpu,
+            compiled,
+            stream,
+            a_gpu,
+            b_gpu,
+        ) = cache[key]
+        a_gpu.squeeze(-1).copy_(a)
+        b_gpu.squeeze(-1).copy_(b.T)
+        compiled(a_cute, b_cute, c_cute, stream)
+        return c_gpu.squeeze(-1)
+
+    return invoke
+
+
+def _make_external_invoke(function, call_style: str):
+    if call_style == "cutlass_sm120_gemm":
+        return _make_cutlass_sm120_invoke(function)
+
+    def invoke(*args, **kwargs):
+        return _call_external(function, call_style, *args, **kwargs)
+
+    return invoke
+
+
 def _verify_external_snapshot(
     snapshot: bytes, spec: dict[str, Any]
 ) -> tuple[bool, str]:
@@ -642,22 +773,16 @@ def _verify_external_snapshot(
                 spec["entry_function"],
                 f"warp_gauge_ext_verify_{spec['fixed_commit'][:12]}",
             )
+            invoke = _make_external_invoke(function, spec["call_style"])
             if spec["component"] == "gemm":
-                a = torch.randn(32, 32, device="cuda", dtype=torch.float16)
-                b = torch.randn(32, 32, device="cuda", dtype=torch.float16)
-                out = _call_external(function, spec["call_style"], a, b)
-                expected = (32, 32)
+                smoke = 512 if spec["call_style"] == "cutlass_sm120_gemm" else 32
+                a = torch.randn(smoke, smoke, device="cuda", dtype=torch.float16)
+                b = torch.randn(smoke, smoke, device="cuda", dtype=torch.float16)
+                out = invoke(a, b)
+                expected = (smoke, smoke)
             else:
                 q = torch.randn(1, 1, 128, 64, device="cuda", dtype=torch.float16)
-                out = _call_external(
-                    function,
-                    spec["call_style"],
-                    q,
-                    q,
-                    q,
-                    causal=False,
-                    scale=0.5,
-                )
+                out = invoke(q, q, q, causal=False, scale=0.5)
                 expected = (1, 1, 128, 64)
             torch.cuda.synchronize()
             if tuple(out.shape) != expected:
@@ -713,6 +838,8 @@ def _external_manifest(
                 "entry_function": spec["entry_function"],
                 "call_style": spec["call_style"],
                 "license_text_ref": spec["license_text_ref"],
+                "source_mode": spec["source_mode"],
+                "snapshot_paths": spec["include_paths"],
                 "snapshot_format": "canonical-tar-gz",
             },
         },
@@ -736,11 +863,14 @@ def _build_external_candidate(
         "entry_path": spec["entry_path"],
         "python": platform.python_version(),
         "source_commit": candidate["fixed_commit"],
+        "source_mode": spec["source_mode"],
         "source_type": "github",
         "source_url": candidate["source_url"],
         "torch": getattr(torch, "__version__", None),
         "triton": getattr(triton, "__version__", None),
     }
+    if spec["source_mode"] == "github_files":
+        descriptor["include_paths"] = spec["include_paths"]
     builder_digest = "sha256:" + sha256_hex(canonical_json(descriptor))
     prebuild = _external_manifest(
         candidate,
@@ -751,6 +881,7 @@ def _build_external_candidate(
     impl_id = implementation_id(prebuild)
     build_extensions = {
         "source_type": "github",
+        "source_mode": spec["source_mode"],
         "source_url": candidate["source_url"],
         "source_commit": candidate["fixed_commit"],
         "entry_path": spec["entry_path"],
@@ -758,6 +889,8 @@ def _build_external_candidate(
         "call_style": spec["call_style"],
         "license_text_ref": spec["license_text_ref"],
     }
+    if spec["source_mode"] == "github_files":
+        build_extensions["snapshot_paths"] = spec["include_paths"]
 
     def failed(reason: str) -> dict[str, Any]:
         build = _build_record(
@@ -774,14 +907,27 @@ def _build_external_candidate(
         store.builds.append(build)
         return build
 
-    tarball, error = _fetch_external_tarball(candidate["source_url"], candidate["fixed_commit"])
-    if tarball is None:
-        return failed(f"external source fetch failed: {error}")
     with tempfile.TemporaryDirectory(prefix="warp-gauge-ext-src-") as tmp:
         root = Path(tmp)
-        extract_error = _extract_tarball(tarball, root, strip_top=True)
-        if extract_error:
-            return failed(f"external source archive rejected: {extract_error}")
+        if spec["source_mode"] == "github_files":
+            for rel in spec["include_paths"]:
+                data, error = _fetch_github_file(
+                    spec["owner"], spec["repo"], candidate["fixed_commit"], rel
+                )
+                if data is None:
+                    return failed(f"external source fetch failed: {rel}: {error}")
+                target = root / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+        else:
+            tarball, error = _fetch_external_tarball(
+                candidate["source_url"], candidate["fixed_commit"]
+            )
+            if tarball is None:
+                return failed(f"external source fetch failed: {error}")
+            extract_error = _extract_tarball(tarball, root, strip_top=True)
+            if extract_error:
+                return failed(f"external source archive rejected: {extract_error}")
         if not (root / spec["license_text_ref"]).is_file():
             return failed(f"license text ref not found: {spec['license_text_ref']}")
         if not (root / spec["entry_path"]).is_file():
@@ -882,12 +1028,7 @@ def external_invoke(
         external["entry_function"],
         f"warp_gauge_external_{build_artifact_id[:16]}",
     )
-    call_style = external["call_style"]
-
-    def invoke(*args, **kwargs):
-        return _call_external(function, call_style, *args, **kwargs)
-
-    return invoke
+    return _make_external_invoke(function, external["call_style"])
 
 
 def build_candidate(root: Path | str, candidate_id: str) -> dict[str, Any]:
