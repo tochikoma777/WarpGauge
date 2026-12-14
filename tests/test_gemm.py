@@ -2,7 +2,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from warp_gauge.adapters import triton_gemm_invoke  # noqa: E402
+from warp_gauge.adapters import cublas_gemm_invoke, triton_gemm_invoke  # noqa: E402
 from warp_gauge.charts import build_charts  # noqa: E402
 from warp_gauge.components import get_component, shape_matrix_id  # noqa: E402
 from warp_gauge.correctness import evaluate_dtype, validate_report  # noqa: E402
@@ -141,3 +141,10 @@ def test_charts_and_api_filter_by_component(tmp_path):
     ).json()
     assert {chart["component"] for chart in gemm_payload["charts"]} == {"gemm"}
     assert client.get("/charts?component=unknown").status_code == 404
+
+
+def test_cublas_gemm_passes_a_small_gate():
+    for dtype in ("fp32", "fp16", "bf16"):
+        report = run_gate(cublas_gemm_invoke, dtype=dtype)
+        validate_report(report)
+        assert report["status"] == "passed"

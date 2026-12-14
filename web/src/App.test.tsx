@@ -284,6 +284,11 @@ describe("App", () => {
             reason: "no matching distribution",
             visibility: "public",
             candidate_gate_status: "rejected",
+            extensions: {
+              source_url: "https://github.com/example/kernels",
+              entry_path: "kernel.py",
+              entry_function: "gemm",
+            },
           },
         ],
       },
@@ -327,6 +332,9 @@ describe("App", () => {
     expect(
       container.querySelector('[data-testid="build-entry"]')?.textContent,
     ).toContain("no matching distribution");
+    expect(
+      container.querySelector('[data-testid="build-source"]')?.textContent,
+    ).toContain("kernel.py");
 
     const drilldown = container.querySelector(
       '[data-testid="lineage-diagnosis-run-1"]',

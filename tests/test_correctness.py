@@ -7,6 +7,8 @@ from warp_gauge.correctness import (  # noqa: E402
     SHAPES,
     evaluate_dtype,
     reference_attention,
+    shape_supported,
+    skipped_dtype_report,
     validate_report,
 )
 
@@ -50,3 +52,26 @@ def test_triton_candidate_passes_a_small_gate():
     report = run_gate(triton_invoke)
     validate_report(report)
     assert report["status"] == "passed"
+
+
+def test_shape_supported_checks_declared_constraints():
+    shape = {"shape_id": "s", "M": 17, "N": 19, "K": 23}
+    assert shape_supported(shape, {"M": [1, 17], "N": 19})
+    assert not shape_supported(shape, {"M": [1, 2]})
+    assert not shape_supported(shape, {"K": 512})
+    assert shape_supported(shape, {"B": [1]})
+
+
+def test_skipped_dtype_report_validates():
+    report = skipped_dtype_report(
+        impl_id="a" * 64,
+        dtype="fp32",
+        component="gemm",
+        reference_name="reference_gemm_torch_mm@1",
+        shape_matrix_id_value="b" * 64,
+        tolerances={"fp32": {"rtol": 1e-4, "atol": 1e-4}},
+    )
+    assert report["status"] == "skipped"
+    assert report["results"] == []
+    assert "dtype" in report["unavailable_reasons"]
+    validate_report(report)
