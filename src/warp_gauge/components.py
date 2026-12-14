@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import gemm
+from . import activation, gemm
 from .canonical import content_id
 from .correctness import (
     DTYPE_TOLERANCES as ATTENTION_TOLERANCES,
@@ -63,6 +63,17 @@ COMPONENTS: dict[str, ComponentSpec] = {
         input_names=("a", "b"),
         protocol_version="gemm_warm_v1",
         tolerance_scope="matrix",
+    ),
+    "activation": ComponentSpec(
+        name="activation",
+        shapes=activation.SHAPES,
+        reference_id=activation.REFERENCE_ID,
+        tolerances=activation.DTYPE_TOLERANCES,
+        generate=activation.generate_activation_inputs,
+        reference=activation.reference_silu,
+        call_kwargs=activation.activation_call_kwargs,
+        input_names=("x",),
+        protocol_version="activation_warm_v1",
     ),
 }
 

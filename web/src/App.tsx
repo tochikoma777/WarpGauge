@@ -15,6 +15,7 @@ import type {
 const COMPONENT_LABELS: Record<string, string> = {
   attention: "Attention",
   gemm: "GEMM",
+  activation: "Activation",
 };
 
 const includePrivate = "include_private=true";

@@ -1,4 +1,4 @@
-"""Fixed-protocol measurement sessions (attention_warm_v1 / gemm_warm_v1)."""
+"""Fixed-protocol measurement sessions (attention / gemm / activation warm_v1)."""
 
 from __future__ import annotations
 
@@ -50,6 +50,10 @@ def attention_warm_v1() -> dict[str, Any]:
 
 def gemm_warm_v1() -> dict[str, Any]:
     return _protocol("gemm_warm_v1")
+
+
+def activation_warm_v1() -> dict[str, Any]:
+    return _protocol("activation_warm_v1")
 
 
 def protocol_for(component: str) -> dict[str, Any]:

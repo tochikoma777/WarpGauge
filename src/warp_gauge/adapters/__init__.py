@@ -9,12 +9,14 @@ from typing import Any, Callable
 from .cublas_gemm import cublas_gemm
 from .triton_attention import triton_attention
 from .triton_gemm import triton_gemm
+from .triton_silu import triton_silu
 from ..correctness import reference_attention
 
 TRITON_ADAPTER_VERSION = "triton_attention_fwd@1"
 SDPA_ADAPTER_VERSION = "sdpa_math_wrapper@1"
 TRITON_GEMM_ADAPTER_VERSION = "triton_gemm@1"
 CUBLAS_GEMM_ADAPTER_VERSION = "cublas_torch_mm@1"
+TRITON_SILU_ADAPTER_VERSION = "triton_silu@1"
 
 
 def _repo_commit() -> str | None:
@@ -114,6 +116,25 @@ def cublas_gemm_manifest() -> dict[str, Any]:
     )
 
 
+def triton_silu_manifest() -> dict[str, Any]:
+    return manifest(
+        name="triton-silu",
+        language="triton",
+        adapter_version=TRITON_SILU_ADAPTER_VERSION,
+        component="activation",
+        shape_constraints={
+            "shape_id": [
+                "act_1d_odd",
+                "act_2d_odd",
+                "act_3d_odd",
+                "act_4d_base",
+                "act_4d_large",
+            ]
+        },
+        alignment_constraints={},
+    )
+
+
 def sdpa_invoke(q, k, v, *, causal: bool, scale: float | None = None):
     return reference_attention(q, k, v, causal=causal, scale=scale)
 
@@ -128,6 +149,10 @@ def triton_gemm_invoke(a, b):
 
 def cublas_gemm_invoke(a, b):
     return cublas_gemm(a, b)
+
+
+def triton_silu_invoke(x):
+    return triton_silu(x)
 
 
 ADAPTERS: list[dict[str, Any]] = [
@@ -150,6 +175,11 @@ ADAPTERS: list[dict[str, Any]] = [
         "manifest": cublas_gemm_manifest(),
         "invoke": cublas_gemm_invoke,
         "adapter_version": CUBLAS_GEMM_ADAPTER_VERSION,
+    },
+    {
+        "manifest": triton_silu_manifest(),
+        "invoke": triton_silu_invoke,
+        "adapter_version": TRITON_SILU_ADAPTER_VERSION,
     },
 ]
 

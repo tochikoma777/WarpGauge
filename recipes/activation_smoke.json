@@ -1,0 +1,9 @@
+{
+  "component": "activation",
+  "shape_id": "act_4d_base",
+  "dtype": "fp32",
+  "seed": 0,
+  "distribution": "normal",
+  "protocol": "activation_warm_v1",
+  "adapters": ["triton_silu@1"]
+}
