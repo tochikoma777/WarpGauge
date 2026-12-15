@@ -3,7 +3,7 @@
 **A Trustworthy LLM Kernel Lab** — 面向大模型算子的可信实验台。
 
 > **文件名**：README.md（固定，不带版本号）
-> **当前版本**：v0.13 · **对应 tag**：`v0.5.0` · **生成日期**：2026-12-13
+> **当前版本**：v0.14 · **对应 tag**：`v0.6.0` · **生成日期**：2026-12-15
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么安装、怎么跑、怎么贡献
@@ -22,13 +22,15 @@
 
 ## 当前状态
 
-**阶段 5 已收尾（tag `v0.5.0`）；阶段 6 范围已确认，待 `/start`：L9 外部构建 → cuBLAS / CUTLASS 计时基线 → 融合 GEMM / Norm / RoPE / 激活 / 采样。** 当前可运行：文档校验、正确性门禁、`attention_warm_v1` / `gemm_warm_v1` 计时、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出，`cuda_events` timeline 诊断、`DiagnosticReport` / `RuleHit`、`/diagnosis` 与前端下钻，以及候选卡 / 人工闸门 / 隔离构建 / `BuildArtifact`、`/candidates` `/builds` 与前端候选区。
+**阶段 6 已收尾（tag `v0.6.0`）；阶段 7 任务卡已建，待 `/start` 并确认组件口径。** 当前已交付：L9 外部固定 commit 源构建（GitHub tarball / 按声明文件快照）与快照加载测量；cuBLAS（`torch.mm`）与 CUTLASS（CuTe DSL `4.9.0`）计时基线；五组件（激活 SiLU / Norm RMSNorm / RoPE split-half / 融合 GEMM bias+GELU tanh / 采样 v1 确定性 top-k/top-p/temperature 过滤）；正确性门禁、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出、timeline 诊断与候选 / 人工闸门 / 隔离构建链路。
 
+- 阶段 6 实测（单会话协议冒烟，RTX 5060 Laptop 8GB）：五组件 fp32 各 500 样本 / 5 轮——激活 `0.038128 ms`、Norm `0.021696 ms`、RoPE `0.024016 ms`、融合 GEMM `0.081728 ms`、采样 `0.026192 ms`；L9 外部候选 ByteDance-Seed/VeOmni @ `68d112c4…` 门禁通过并入库（fp16 `gemm_odd`，中位 `0.034576 ms`）。
+- 官方基线：cuBLAS fp32 `gemm_base` 中位 `0.047120 ms`（同版本对比 Triton `0.060192 ms`）；fp16 `gemm_base` Triton `0.035552 ms` / cuBLAS `0.024800 ms` / CUTLASS `0.101920 ms`（CUTLASS 含 CuTe DSL 包装层开销，仅作分列比较）。
 - 阶段 4 候选：FlashAttention 固定 commit `b4a674a` 因 py311/cu128 无二进制 wheel 被人工拒绝；本地 Triton 固定 commit `fc26be9` 被批准，构建产物 `34d9f5c5…` 完成后通过门禁并入库（500 样本 / 5 轮，中位 0.08496 ms）。
 - 阶段 2 实测：4 个会话 × 2 实现 × 500 样本 / 5 轮；覆盖 2 个日历日期（2026-12-11 ×3、2026-12-12 ×1），稳定性 `available`（反转率 0、Spearman/Kendall 1.0）。
-- 阶段 3 诊断：1 条真实 `cuda_events` timeline（100 样本，warmup 25）；`kernel_time_share=0.8940`、`launch_overhead=0.018165 ms/iteration`，两条规则均命中。`nsys` / `ncu` 在代码验收时未安装，报告记 `not_available + reason`；此后已在本机用户目录补装 Nsight Systems `2026.6.1` / Nsight Compute `2025.3.1`，Windows 计数器权限已开启，`ncu` 已取得真实 kernel 指标；代码尚未自动接入 Nsight 报告。
-- 代码 tag：`v0.5.0`（阶段 5，代码提交 `534fc6b`）；`v0.4.0` 为阶段 4，`v0.3.0` 为阶段 3。
-- 平台命令：`warp-gauge probe` / `run` / `diagnose` / `serve` / `candidate` / `build` 已可用；`run` 支持 `attention_smoke.json` 与 `gemm_smoke.json`；`/charts` 支持 `component` 过滤。
+- 阶段 3 诊断：1 条真实 `cuda_events` timeline（100 样本，warmup 25）；`kernel_time_share=0.8940`、`launch_overhead=0.018165 ms/iteration`，两条规则均命中。`nsys` / `ncu` 已在本机用户目录补装 Nsight Systems `2026.6.1` / Nsight Compute `2025.3.1`，Windows 计数器权限已开启，`ncu` 已取得真实 kernel 指标；代码尚未自动接入 Nsight 报告（L8）。
+- 代码 tag：`v0.6.0`（阶段 6，代码/测试提交 `52b57dd`）；`v0.5.0` 为阶段 5，`v0.4.0` 为阶段 4。
+- 平台命令：`warp-gauge probe` / `run` / `diagnose` / `serve` / `candidate` / `build` 已可用；`run` 支持 `attention_smoke.json`、`gemm_smoke.json` 以及激活 / Norm / RoPE / 融合 GEMM / 采样 recipe；`/charts` 支持 `component` 过滤（含 `activation` / `norm` / `rope` / `fused_gemm` / `sampling`）；系统 `nvcc` 12.4 不支持 sm_120，CUTLASS 基线走 `nvidia-cutlass-dsl==4.9.0`（`pip install -e '.[cutlass]'`）。
 
 
 ## 五分钟上手
@@ -45,6 +47,8 @@ python3.11 -m venv .venv
 
 # 3. GPU 依赖：RTX 5060（sm_120）需要 cu128 构建
 .venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
+# 可选：CUTLASS 基线（CuTe DSL，固定 4.9.0；不需要系统 nvcc）
+.venv/bin/python -m pip install -e '.[cutlass]'
 
 # 4. 全部测试
 .venv/bin/python -m pytest tests/ -q
@@ -87,9 +91,21 @@ npm --prefix web run dev -- --host 127.0.0.1
 .venv/bin/warp-gauge probe
 .venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs
 .venv/bin/warp-gauge run --recipe recipes/gemm_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/activation_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/norm_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/rope_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/fused_gemm_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/sampling_smoke.json --data tmp/runs
 ```
 
-`run` 先跑完整正确性门禁（组件 shape 矩阵 × 6 分布 × 支持 dtype），仅对通过候选执行对应固定协议（Attention `attention_warm_v1`，GEMM `gemm_warm_v1`；25 warmup + 100 样本 × 5 轮，顺序轮换），输出 `run_id` / `record_hash` / 样本数与中位延迟，并写入 append-only RunRecord。GEMM 的门禁按矩阵级容差比较，`gemm_max / boundary_values` 在 fp16 下因参考输出溢出记 `skipped + reason`。
+`run` 先跑完整正确性门禁（组件 shape 矩阵 × 6 分布 × manifest 声明支持的 dtype；未声明的 dtype / `shape_constraints` 外 shape 记 `skipped + reason`），仅对通过候选执行对应固定协议（`attention_warm_v1` / `gemm_warm_v1` / `activation_warm_v1` / `norm_warm_v1` / `rope_warm_v1` / `fused_gemm_warm_v1` / `sampling_warm_v1`；25 warmup + 100 样本 × 5 轮，顺序轮换），输出 `run_id` / `record_hash` / 样本数与中位延迟，并写入 append-only RunRecord。GEMM / 融合 GEMM 门禁按矩阵级容差比较，`gemm_max / boundary_values` 在 fp16 下因参考输出溢出记 `skipped + reason`；采样 v1 为确定性过滤分布（无 RNG / seed，见 §边界与不做项）。
+
+外部固定 commit 候选示例（需先 `candidate submit` → 人工 `candidate decide --decision approved` → `build`；网络需可访问 `api.github.com`）：
+
+```bash
+# 用已有构建产物测量（例如 CUTLASS 基线构建 id）
+.venv/bin/warp-gauge run --recipe recipes/gemm_fp16_smoke.json --data tmp/stage6-runs/data --build-artifact <build_id>
+```
 
 ## 实测结果
 
@@ -179,7 +195,7 @@ npm --prefix web run dev -- --host 127.0.0.1
 | 单测单个文件 | `.venv/bin/python -m pytest tests/test_docs.py -q` |
 | 单测单个用例 | `.venv/bin/python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q` |
 | 环境探测 | `.venv/bin/warp-gauge probe` |
-| 单会话真实运行 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json` / `recipes/gemm_smoke.json` |
+| 单会话真实运行 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json` / `recipes/gemm_smoke.json`；组件：`recipes/activation_smoke.json` / `norm_smoke.json` / `rope_smoke.json` / `fused_gemm_smoke.json` / `sampling_smoke.json` |
 | 诊断运行（timeline） | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --parent-run <run_id> --tool cuda_events` |
 | 诊断工具探测 | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --parent-run <run_id> --tool nsys` / `--tool ncu` |
 | 提交候选卡 | `.venv/bin/warp-gauge candidate submit --file <candidate.json> --data tmp/runs` |
@@ -205,6 +221,8 @@ npm --prefix web run dev -- --host 127.0.0.1
 - 不自动批准候选；拒绝必须写原因，构建必须由人工闸门 `approved` 解锁。
 - 不伪造固定 commit、构建产物 hash、builder digest 或安装成功；构建成功不等于测量通过。
 - 不把 4 会话 / 2 日期包装成跨机稳定性；跨机排名仍需独立证据。
+- 采样 v1 仅做确定性 temperature / top-k / top-p 过滤与重归一化（无随机抽样、无 seed）；随机抽样与 seed 语义见遗留项 L10。
+- 外部快照构建不执行外部仓库脚本；当前仅支持声明 Python 入口的加载与计时；系统 nvcc 12.4 不支持 sm_120，CUTLASS C++ 构建未支持（基线走 CuTe DSL 4.9.0）。
 - 私有源码不进检索回路、不进公开导出报告；SVG 公开导出过滤 private / closed。
 - 默认零云端支出；确需云端 GPU 逐次向负责人申请。
 

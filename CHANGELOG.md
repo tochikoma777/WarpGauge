@@ -1,10 +1,42 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.10 · **对应 tag**：`v0.5.0` · **生成日期**：2026-12-13
+> **当前版本**：v0.11 · **对应 tag**：`v0.6.0` · **生成日期**：2026-12-15
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
+
+## [0.6.0] - 2026-12-15
+
+阶段 6 L9 外部构建 + 官方计时基线 + 组件组。代码/测试提交 `52b57dd`；验收报告 `docs/记录/验收报告/阶段6-—-2026-12-15.md`。
+
+### Added
+
+- L9 外部源码候选构建：`source_type=github` 固定 commit tarball 或 `github_files` 按声明路径快照；规范化 tar.gz 内容寻址；`BuildArtifact.extensions` 记录来源 / 入口 / 快照路径；`run --build-artifact` 解包快照加载外部入口计时；支持 `gemm` / `gemm_bmm` / `attention` / `attention_positional` / `cutlass_sm120_gemm` 调用约定。
+- 官方计时基线：本地 `cublas_torch_mm@1`（`torch.mm`，fp32 禁用 TF32）；外部 CUTLASS `7874692d…` @ `4c307811…`（BSD-3-Clause，固定 `nvidia-cutlass-dsl==4.9.0`，Sm120 CuTe DSL 入口），均走 candidate → 人工闸门 → build → timing。
+- 五组件：激活 SiLU（`triton_silu@1`、`activation_warm_v1`）；Norm RMSNorm eps=1e-5（`triton_rmsnorm@1`、`norm_warm_v1`）；RoPE split-half base=10000（`triton_rope@1`、`rope_warm_v1`）；融合 GEMM bias+GELU tanh（`triton_fused_gemm@1`、`fused_gemm_warm_v1`，manifest `component` 枚举新增 `fused_gemm`）；采样 v1 确定性 temperature/top-k/top-p 过滤（`triton_sampling@1`、`sampling_warm_v1`）。
+- 组件独立 5 shape 矩阵与 recipes：`activation_smoke.json`、`norm_smoke.json`、`rope_smoke.json`、`fused_gemm_smoke.json`、`sampling_smoke.json`、`gemm_fp16_smoke.json`、`gemm_baseline_compare.json`、`gemm_fp16_compare.json`；`pyproject.toml` 新增 `cutlass` extra。
+- 前端组件标签新增 Activation / Norm / RoPE / Fused GEMM / Sampling，构建条目显示外部来源与入口。
+
+### Changed
+
+- 门禁按 manifest `dtype_support` / `shape_constraints` 将未声明 dtype / shape 记 `skipped + reason`，不计通过、不阻断已声明项；recipe dtype/shape 必须在声明范围内。
+- 构建验证按 `_BUILD_VERIFIERS` 声明的入口函数调用（修复硬编码 `triton_gemm` 的缺陷）；外部归档允许安全相对 symlink，拒绝逃逸与特殊文件。
+- `nvidia-cutlass-dsl==4.9.0` 固定依赖写入 `pyproject.toml` 与构建描述；`builder_digest` 记录 `cutlass_dsl` 版本。
+
+### Data
+
+- L9：外部候选 ByteDance-Seed/VeOmni @ `68d112c4…`（Apache-2.0）`candidate_id=6cd1be5a…` 批准，构建 `be1996d2…`（`artifact_hash=b709e00f…`）；`run_id=01a274f7…`、`record_hash=01ca061e…`、500 样本 / 5 轮、中位 `0.034576 ms`（fp16 `gemm_odd`）。失败候选/构建保留（Triton 教程候选门禁失败、VeOmni symlink/网络失败记录）。
+- 基线：cuBLAS `caba9a20…` @ `c6052bf` 构建 `c141d227…`，`run_id=01a27501…`、`record_hash=045ae230…`、中位 `0.063424 ms`（fp32 `gemm_base`）；CUTLASS `7874692d…` 构建 `67d1257e…`（`artifact_hash=16f031ad…`），`run_id=01a2751b-559b…`、`record_hash=2a2eacf6…`、中位 `0.101920 ms`（fp16 `gemm_base`，含包装层开销）。同版本对比：fp32 Triton `0.060192` vs cuBLAS `0.047120 ms`；fp16 Triton `0.035552` / cuBLAS `0.024800` / CUTLASS `0.101920 ms`。
+- 五组件各 1 条 500 样本 / 5 轮 fp32 RunRecord：activation `01a2794f…` `0.038128 ms`；norm `01a27959…` `0.021696 ms`；rope `01a279a4…` `0.024016 ms`；fused_gemm `01a279ac…` `0.081728 ms`；sampling `01a279af…` `0.026192 ms`。失败记录保留（旧 cuBLAS 构建、CUTLASS 缓冲复用、旧 RoPE 精度）。
+- 测试：pytest 119 / vitest 11；覆盖率 pytest 75% / vitest 65.8%；7 个 recipe 冒烟 + CUTLASS 构建产物复跑 + `serve /health` 通过。
+
+### Known limits
+
+- 采样 v1 为确定性过滤分布，不含随机抽样与 seed 语义（L10）。
+- CUTLASS 基线使用 Python/CuTe DSL 示例 + 包装层布局搬运与输出 clone，系统 nvcc 仍 12.4（不支持 sm_120）；C++ CUTLASS 构建未验证。
+- 外部候选 VeOmni 受共享内存限制仅声明小 shape；外部快照不执行外部构建脚本，仅支持声明 Python 入口加载。
+- 单会话 smoke 只证明链路，不构成跨会话 / 跨机稳定性；不跨组件合并排名。
 
 ## [0.5.0] - 2026-12-13
 

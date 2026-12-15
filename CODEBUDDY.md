@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.17 · **对应 tag**：`v0.5.0` · **生成日期**：2026-12-13
+> **当前版本**：v0.18 · **对应 tag**：`v0.6.0` · **生成日期**：2026-12-15
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -24,15 +24,17 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 | 文档校验（零依赖，本地完整） | `python tests/check_docs.py` |
 | 复现 CI 文档校验 | `CI=1 python tests/check_docs.py` |
 | GPU 依赖（RTX 5060 / sm_120） | `.venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cu128` |
+| CUTLASS 基线依赖（CuTe DSL，固定 4.9.0） | `.venv/bin/python -m pip install -e '.[cutlass]'`（不依赖系统 nvcc；系统 nvcc 12.4 不支持 sm_120） |
 | 环境探测 | `.venv/bin/warp-gauge probe` |
 | 单会话真实运行（Attention） | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs` |
 | 单会话真实运行（GEMM） | `.venv/bin/warp-gauge run --recipe recipes/gemm_smoke.json --data tmp/runs` |
+| 单会话真实运行（五组件） | `.venv/bin/warp-gauge run --recipe recipes/{activation,norm,rope,fused_gemm,sampling}_smoke.json --data tmp/runs`（逐个执行） |
 | 诊断运行（timeline） | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool cuda_events` |
 | 诊断工具探测 | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool nsys`（`ncu` 同理；CLI 已装在 `~/.local/bin`，代码仍只探测并记 `not_available`） |
 | 提交候选卡 | `.venv/bin/warp-gauge candidate submit --file <candidate.json> --data tmp/runs` |
 | 记录人工闸门 | `.venv/bin/warp-gauge candidate decide --candidate-id <id> --decision approved --by <name> --data tmp/runs`；`rejected` 必须带 `--reason` |
 | 隔离构建（仅 approved） | `.venv/bin/warp-gauge build --candidate-id <id> --data tmp/runs` |
-| 只测量构建产物 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs --build-artifact <build_id>` |
+| 只测量构建产物 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs --build-artifact <build_id>`（外部 CUTLASS 用 `recipes/gemm_fp16_smoke.json` + 对应 `--data`） |
 | Nsight 工具版本 | `nsys --version` / `ncu --version`；采集示例与 Windows 计数器权限见 `docs/记录/数据源手册.md` §3.3 |
 | 只读 API | `.venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000` |
 | 候选 / 构建 API | `curl 'http://127.0.0.1:8000/candidates?include_private=true'`；`/builds` 同理 |
@@ -43,9 +45,9 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 | 前端覆盖率 | `npm --prefix web run coverage` |
 | 平台 lint / 诊断 | `—（lint 与诊断未实现，不得编造）` |
 
-**依赖口径**：Python 需 3.11（`pyproject.toml` 要求 `>=3.11,<4`）；`-e '.[dev]'` 会装好运行时依赖与 `pytest` / `httpx` / `pytest-cov`；`torch` / `triton` 属 `[gpu]`，CI 不装，相关测试模块靠 `pytest.importorskip` 跳过。本地真实测量需 `-e '.[gpu]'`；RTX 5060（sm_120）用上面的 cu128 index 装 torch，Linux x86_64 下 triton 通常随 torch wheel 带入，缺失时用 `.[gpu]` 补装。前端命令均需 Node.js 20 LTS。
+**依赖口径**：Python 需 3.11（`pyproject.toml` 要求 `>=3.11,<4`）；`-e '.[dev]'` 会装好运行时依赖与 `pytest` / `httpx` / `pytest-cov`；`torch` / `triton` 属 `[gpu]`，CI 不装，相关测试模块靠 `pytest.importorskip` 跳过。本地真实测量需 `-e '.[gpu]'`；RTX 5060（sm_120）用上面的 cu128 index 装 torch，Linux x86_64 下 triton 通常随 torch wheel 带入，缺失时用 `.[gpu]` 补装。CUTLASS 基线用 `.[cutlass]`（`nvidia-cutlass-dsl==4.9.0`）；系统 `nvcc` 12.4 不支持 sm_120，PyTorch/Triton 不依赖它，C++ CUTLASS 未支持。前端命令均需 Node.js 20 LTS。
 
-**路径与版本口径**：CLI 的 `--data` 默认 `tmp/runs`（`cli.py:35`，`tmp/` 已被忽略），省略时写到该目录；`pyproject.toml` 包版本恒为 `0.0.0`，阶段版本只看 git tag（当前 `v0.5.0`），不要从包版本判断阶段。
+**路径与版本口径**：CLI 的 `--data` 默认 `tmp/runs`（`cli.py:35`，`tmp/` 已被忽略），省略时写到该目录；`pyproject.toml` 包版本恒为 `0.0.0`，阶段版本只看 git tag（当前 `v0.6.0`），不要从包版本判断阶段。
 
 **全新 clone 首跑**：建 venv 并装 `.[dev]` → `CI=1 python tests/check_docs.py` → `CI=1 python -m pytest tests/ -q`。无 torch 时正确性 / 测量模块自动跳过，其余应全绿；本地完整文档校验（不带 `CI=1`）要求两个未入库输入件存在，只由负责人执行。
 
@@ -61,9 +63,9 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 > **命名声明**：WarpGauge 与 `warpdotdev/Warp`（终端 / agentic 开发环境）及 NVIDIA Warp / `warp-lang`（GPU 仿真与 kernel 框架）**无关联**。
 
-**当前可执行链路**：`candidate submit` → GateDecision（人工 `approved` / `rejected`）→ `build`（固定 commit 快照 + 产物 hash + builder digest）→ `run --build-artifact` 正确性门禁 → `attention_warm_v1` 计时 → append-only RunRecord → ViewMetric / 稳定性派生 → ChartSpec → 只读 API（`/runs` `/views` `/charts` `/diagnosis` `/candidates` `/builds`）→ React 图表 / 候选区 / SVG 导出；`warp-gauge diagnose` 从 timing 父记录派生 timeline / profiling RunRecord 与 DiagnosticReport / RuleHit，经 `/diagnosis` 与前端下钻展示；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
+**当前可执行链路**：`candidate submit` → GateDecision（人工 `approved` / `rejected`）→ `build`（固定 commit 快照 + 产物 hash + builder digest；支持本地源码、外部 GitHub 固定 commit tarball/按文件快照）→ `run --build-artifact` 正确性门禁（按 manifest `dtype_support` / `shape_constraints` 记 `skipped + reason`）→ 组件固定协议计时（`attention_warm_v1` / `gemm_warm_v1` / `activation_warm_v1` / `norm_warm_v1` / `rope_warm_v1` / `fused_gemm_warm_v1` / `sampling_warm_v1`）→ append-only RunRecord → ViewMetric / 稳定性派生 → ChartSpec → 只读 API（`/runs` `/views` `/charts` `/diagnosis` `/candidates` `/builds`）→ React 图表 / 候选区 / SVG 导出；`warp-gauge diagnose` 从 timing 父记录派生 timeline / profiling RunRecord 与 DiagnosticReport / RuleHit，经 `/diagnosis` 与前端下钻展示；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
 
-**当前阶段**：阶段 5 GEMM 已收尾（tag `v0.5.0`，代码提交 `534fc6b`）；阶段 6 范围已确认（2026-12-13），待 `/start`：先解 L9（外部固定 commit 构建），再做 cuBLAS（torch.mm）/ CUTLASS 计时基线，最后做融合 GEMM / Norm / RoPE / 激活 / 采样。方案 A 的缺陷与复查见 `docs/决策台账.md` D17。
+**当前阶段**：阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）：L9 外部固定 commit 构建、cuBLAS / CUTLASS 计时基线、五组件（激活 SiLU / Norm RMSNorm / RoPE / 融合 GEMM / 采样 v1 确定性过滤）。阶段 7 任务卡已建（`docs/任务卡/任务卡-阶段7-内存与精度组.md`），范围与组件口径待负责人确认后 `/start`；D17 已复查。采样随机抽样 / seed 见 L10。
 
 当前已建 `src/warp_gauge/`、`web/`、`recipes/`；`datasets/` 尚无实际用例，未建空壳。无 lint / 诊断命令；构建使用 `npm --prefix web run build`。
 
@@ -133,17 +135,22 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 | `src/warp_gauge/components.py` | 组件注册表：shapes / 参考 / 容差 / 调用约定 / shape matrix |
 | `src/warp_gauge/distributions.py` | 6 种固定输入分布的确定性生成 |
 | `src/warp_gauge/gemm.py` | GEMM shape 矩阵、输入与 `reference_gemm_torch_mm@1`（torch.mm，禁 TF32） |
-| `src/warp_gauge/correctness.py` | 组件通用门禁：逐元素 / matrix 容差、分布、确定性、捷径检测；Attention 参考 |
-| `src/warp_gauge/measure.py` | `attention_warm_v1` / `gemm_warm_v1`、warmup、CUDA events、轮换、round 统计 |
+| `src/warp_gauge/activation.py` | 激活（SiLU）shape 矩阵、输入与 `reference_activation_silu_torch@1` |
+| `src/warp_gauge/norm.py` | RMSNorm（eps=1e-5）shape 矩阵、输入与 `reference_norm_rmsnorm_torch@1` |
+| `src/warp_gauge/rope.py` | RoPE split-half（base=10000）shape 矩阵、输入与 `reference_rope_torch@1` |
+| `src/warp_gauge/fused_gemm.py` | 融合 GEMM（bias + GELU tanh）shape 矩阵与 `reference_fused_gemm_torch@1` |
+| `src/warp_gauge/sampling.py` | 采样 v1 确定性过滤分布（temperature/top-k/top-p）与 `reference_sampling_torch@1` |
+| `src/warp_gauge/correctness.py` | 组件通用门禁：逐元素 / matrix 容差、分布、确定性、捷径检测、dtype/shape skipped 报告；Attention 参考 |
+| `src/warp_gauge/measure.py` | 组件固定协议（`attention_warm_v1` / `gemm_warm_v1` / `activation_warm_v1` / `norm_warm_v1` / `rope_warm_v1` / `fused_gemm_warm_v1` / `sampling_warm_v1`）、warmup、CUDA events、轮换、round 统计 |
 | `src/warp_gauge/records.py` | `RunRecord@1`、`RecordStore`（JSONL append-only）、`ArtifactStore`（内容寻址） |
 | `src/warp_gauge/views.py` | `ViewMetric@1`、`comparability_group`、round bootstrap CI |
 | `src/warp_gauge/stability.py` | 跨会话 / 日期覆盖、排序反转率、Spearman / Kendall、会话 bootstrap CI |
 | `src/warp_gauge/charts.py` | `ChartSpec@1` 与 Pareto / 对比 / 热力 / 稳定性 / 血缘 / roofline 构建 |
 | `src/warp_gauge/diagnosis.py` | `cuda_events` timeline 采集、规则库最小集（`kernel_time_share` / `launch_overhead`）、`DiagnosticStore`（JSONL append-only） |
 | `src/warp_gauge/auxiliary.py` | 候选卡 / 闸门决定 / 构建产物 / 诊断报告 / shape matrix 契约校验 |
-| `src/warp_gauge/retrieval.py` | `CandidateStore` / `GateDecisionStore` / `BuildStore`、人工闸门派生、固定 commit 快照与隔离构建验证 |
+| `src/warp_gauge/retrieval.py` | `CandidateStore` / `GateDecisionStore` / `BuildStore`、人工闸门派生、本地固定 commit 快照与隔离构建验证；外部源构建（`github_files` / tarball、规范化快照、外部入口加载计时、`cutlass_sm120_gemm` 调用约定） |
 | `src/warp_gauge/api.py` | 只读 FastAPI：`/runs` `/views` `/charts` `/diagnosis` `/manifests` `/environment` `/candidates` `/builds` 及单项路由 |
-| `src/warp_gauge/adapters/` | `ADAPTERS` 注册表、manifest 工厂、Triton Attention / GEMM 实现 |
+| `src/warp_gauge/adapters/` | `ADAPTERS` 注册表、manifest 工厂、Triton Attention / GEMM / `triton_silu` / `triton_rmsnorm` / `triton_rope` / `triton_fused_gemm` / `triton_sampling` 与 `cublas_gemm` 实现 |
 | `tests/check_docs.py` | 零依赖文档校验；`tests/test_docs.py` 以 `subprocess` 复用 |
 | `web/src/` | 只读前端：`App.tsx` 下钻 / 水印 / 导出，`charts.tsx` 图表渲染，`export.ts` SVG 导出，`format.ts` 纯格式化函数，`types.ts` 契约类型 |
 
@@ -152,8 +159,8 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 `warp-gauge run` 的实际顺序：
 
 ```
-recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
-       → 仅通过者 → attention_warm_v1
+recipe → ADAPTERS → 门禁（manifest dtype_support / shape_constraints；未声明项 skipped）
+       → 仅通过者 → 组件固定协议（*_warm_v1）
        → ArtifactStore + append-only RunRecord
 ```
 
@@ -165,7 +172,8 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 - `ViewMetric` 不落盘；`/views` 在每次请求时从 timing 记录派生（`api.py` 的 `list_views`）。`ChartSpec` 同样不落盘，`/charts` 从记录与 ViewMetric 派生。`DiagnosticReport` 落 `diagnostics.jsonl`，API 只读派生、不回写记录。
 - 完整只读路由：`/health` `/environment` `/runs` `/runs/{run_id}` `/views` `/charts` `/charts/{chart_id}` `/diagnosis` `/diagnosis/{diag_id}` `/manifests` `/manifests/{impl_id}` `/candidates` `/candidates/{candidate_id}` `/builds` `/builds/{build_artifact_id}`；列表与单项路由都接受 `include_private`，`/diagnosis` 另接受 `run_id` / `impl_id` / `rule_id`。候选与构建按候选 `visibility` 过滤；构建的可见性取自其候选。
 - `candidate decide` 只追加决定，不修改原候选卡；最新决定生效，`rejected` 必须写原因，`approved` / `pending` 的 `reason` 必须为 null。候选卡上的 `gate_status` 只是提交态。
-- `build` 仅接受最新决定为 `approved` 的候选；要求 `fixed_commit` 等于当前 `HEAD`，用 `git archive` 取 `src/warp_gauge` 快照，记录 `artifact_hash` 与 `builder_digest`，并在临时目录导入并执行一次 Triton kernel；构建失败 / 跳过写 `reason`，不写最终 manifest。快照取自 commit，**未提交改动不会被构建或测量**，改完代码先提交再 build。
+- `build` 仅接受最新决定为 `approved` 的候选；本地候选要求 `fixed_commit` 等于当前 `HEAD`，用 `git archive` 取 `src/warp_gauge` 快照，记录 `artifact_hash` 与 `builder_digest`，并在临时目录按 `_BUILD_VERIFIERS` 导入并执行一次对应 kernel / 函数；构建失败 / 跳过写 `reason`，不写最终 manifest。快照取自 commit，**未提交改动不会被构建或测量**，改完代码先提交再 build。
+- 外部候选（`source_type=github`）不要求候选 commit 等于平台 HEAD；按 `extensions` 的 `source_mode`（`tarball` 或 `github_files` + `include_paths`）从固定 commit 取快照，规范化 tar.gz 内容寻址，`BuildArtifact.extensions` 记录来源 / 入口 / 快照路径；`run --build-artifact` 解包快照到 `data/sources/<build_id>/` 并按 `entry_path` / `entry_function` / `call_style` 加载计时（支持 `gemm` / `gemm_bmm` / `attention` / `attention_positional` / `cutlass_sm120_gemm`）；不执行外部仓库构建脚本。外部候选校验失败（commit 404、许可缺失、快照 hash 不符、归档 symlink 逃逸等）写 `failed` 构建记录并保留原因。
 - `run --build-artifact` 只测量该构建的最终 manifest，忽略 recipe 的 `adapters` 列表；构建状态非 `built` 或闸门不再是 `approved` 时直接停止。
 - `diagnose` 需要 `--parent-run` 指向已成功的 timing 记录；recipe 的 dtype / shape / distribution 必须与父记录一致，否则停止。`cuda_events` 记录 100 次事件区间（默认 warmup 25）；`nsys` / `ncu` 已装在 `~/.local/bin`，但当前仍只探测版本并落 `not_available + reason`，尚未调用/解析真实报告（L8）。
 - 默认隐藏 `private` / `closed` 记录，带 `include_private=true` 才返回；最小前端固定带该参数（`web/src/App.tsx:20`）。
@@ -187,19 +195,20 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 │   ├── timeline.json      # timeline / profiling 诊断
 │   └── diagnostic_report.json
 └── builds/<build_artifact_id>/
-    ├── source.tar.gz      # 固定 commit 的源码快照
+    ├── source.tar.gz      # 固定 commit 的源码快照（本地或外部规范化 tar.gz）
     ├── build_report.json  # builder 描述、验证结果、预构建 manifest
     ├── prebuild_manifest.json
     └── manifest.json      # 构建成功后回指 build 的最终 manifest
+sources/<build_artifact_id>/  # 外部构建运行时解包缓存（可重建）
 ```
 
 **recipe 契约与新增实现**：
 
-- `_load_recipe` 必填 `{component, shape_id, dtype, seed, distribution}`；`component` 接受 `attention` / `gemm`，`shape_id` 必须在对应组件 `SHAPES` 中。`adapters` 可选；省略时跑该组件全部条目。
-- 注册表条目形如 `{manifest, invoke, adapter_version}`；`adapter_invoke` 按 `adapter_version` 解析；`run` 按 `manifest.component` 过滤适配器。
-- `recipe["protocol"]` 当前**不被读取**：协议由组件注册表固定（`attention_warm_v1` / `gemm_warm_v1`），目前各一个。
-- 新增组件：在 `components.py` 注册 shape / 参考 / 容差 / 调用约定，在 `adapters/` 加 manifest 工厂与 `invoke`，追加 `ADAPTERS`；`build` 的 `_BUILD_VERIFIERS` 按 `adapter_version` 增加验证器。
-- `/charts` 支持 `component` 查询参数（默认 `attention`）；`/views` 按 `(component, impl_id, dtype)` 分组。
+- `_load_recipe` 必填 `{component, shape_id, dtype, seed, distribution}`；`component` 接受 `attention` / `gemm` / `activation` / `norm` / `rope` / `fused_gemm` / `sampling`，`shape_id` 必须在对应组件 `SHAPES` 中；`dtype` / `shape_id` 必须在 manifest 声明范围内。`adapters` 可选；省略时跑该组件全部条目。
+- 注册表条目形如 `{manifest, invoke, adapter_version}`；`adapter_invoke` 按 `adapter_version` 解析；`run` 按 `manifest.component` 过滤适配器；外部构建 manifest 使用 `adapter_version=external_source@1` 并按 `extensions.external.call_style` 加载。
+- `recipe["protocol"]` 当前**不被读取**：协议由组件注册表固定（各组件一个 `*_warm_v1`）。
+- 新增组件：组件模块（shape / 参考 / 容差 / 输入生成）+ 在 `components.py` 注册 + 在 `components.py` / `measure.py` 加协议 + 在 `adapters/` 加 manifest 工厂与 `invoke` + 追加 `ADAPTERS` + `build` 的 `_BUILD_VERIFIERS` 按 `adapter_version` 增加验证器 + 前端 `COMPONENT_LABELS` + 独立 recipe 与测试；门禁 `shape_supported` 按 manifest `shape_constraints` 过滤，未声明 dtype / shape 记 `skipped + reason`。
+- `/charts` 支持 `component` 查询参数（默认 `attention`）；`/views` 按 `(component, impl_id, dtype)` 分组；组件间不得合并排名。
 
 ### 4.3 文档校验的精确约束
 
@@ -217,9 +226,14 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 | `src/warp_gauge/canonical.py` | `tests/test_canonical.py` |
 | `src/warp_gauge/manifest.py` | `tests/test_manifest.py`（含重复 `impl_id` 冲突） |
 | `src/warp_gauge/environment.py` | 无直接单测；改 `probe` 字段时补测并跑 `.venv/bin/warp-gauge probe` |
-| `src/warp_gauge/components.py` / `distributions.py` | `tests/test_gemm.py` + `tests/test_correctness.py` |
+| `src/warp_gauge/components.py` / `distributions.py` | `tests/test_gemm.py` + `tests/test_correctness.py` + 各组件测试 |
 | `src/warp_gauge/gemm.py` / `adapters/triton_gemm.py` | `tests/test_gemm.py`（门禁、matrix 容差、组件隔离）+ 真实 `run` |
-| `src/warp_gauge/correctness.py` | `tests/test_correctness.py`（含故意失败、NaN/Inf、确定性、捷径） |
+| `src/warp_gauge/activation.py` / `adapters/triton_silu.py` | `tests/test_activation.py` + 真实 `run` |
+| `src/warp_gauge/norm.py` / `adapters/triton_rmsnorm.py` | `tests/test_norm.py` + 真实 `run` |
+| `src/warp_gauge/rope.py` / `adapters/triton_rope.py` | `tests/test_rope.py` + 真实 `run` |
+| `src/warp_gauge/fused_gemm.py` / `adapters/triton_fused_gemm.py` | `tests/test_fused_gemm.py` + 真实 `run` |
+| `src/warp_gauge/sampling.py` / `adapters/triton_sampling.py` | `tests/test_sampling.py` + 真实 `run` |
+| `src/warp_gauge/correctness.py` | `tests/test_correctness.py`（含故意失败、NaN/Inf、确定性、捷径、shape_supported / skipped dtype 报告） |
 | `src/warp_gauge/measure.py` | `tests/test_measure.py`（协议固定项、warmup、轮换、统计量） |
 | `src/warp_gauge/records.py` | `tests/test_records.py`（append-only、幂等、`record_hash`、血缘、内容寻址） |
 | `src/warp_gauge/views.py` | `tests/test_views.py`（派生确定性、不可用 / 样本不足、可比性分组） |
@@ -227,7 +241,7 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 | `src/warp_gauge/charts.py` | `tests/test_charts.py`（ChartSpec 契约、chart_id 确定性、失败点、可见性） |
 | `src/warp_gauge/diagnosis.py` | `tests/test_diagnosis.py`（规则复算、报告 content ID、append-only store、CUDA timeline） |
 | `src/warp_gauge/auxiliary.py` | `tests/test_auxiliary.py`（候选卡 / 闸门 / 构建 / 诊断 / shape matrix 契约） |
-| `src/warp_gauge/retrieval.py` | `tests/test_retrieval.py`（内容寻址、幂等、闸门原因 / 最新决定、构建产物 / 失败 / 旧 commit） |
+| `src/warp_gauge/retrieval.py` | `tests/test_retrieval.py`（内容寻址、幂等、闸门原因 / 最新决定、构建产物 / 失败 / 旧 commit、外部 github_files / tarball / 快照 hash / 许可缺失） |
 | `src/warp_gauge/api.py` | `tests/test_api.py`（契约、错误语义、只读派生、可见性、`/diagnosis` 过滤、`/candidates` `/builds`） |
 | `src/warp_gauge/cli.py` | 无直接单测；至少跑真实 `run` / `diagnose` / `candidate` / `build` / `serve` 并保留输出证据 |
 | `src/warp_gauge/adapters/` | `tests/test_correctness.py` + `tests/test_measure.py` + 真实 `run`；新实现不改核心代码 |
@@ -239,7 +253,7 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 ### 4.5 测试与 CI 事实
 
 - `tests/conftest.py` 把 `src/` 插入 `sys.path`，pytest 不依赖 editable install；但 API 测试需要安装 `fastapi` / `httpx`。
-- `tests/test_correctness.py`、`tests/test_measure.py` 用 `pytest.importorskip("torch")`；CI 只装 `.[dev]`，不装 torch，整模块跳过；CUDA 用例再加 `skipif`。
+- `tests/test_correctness.py`、`tests/test_measure.py`、`tests/test_gemm.py`、`tests/test_activation.py`、`tests/test_norm.py`、`tests/test_rope.py`、`tests/test_fused_gemm.py`、`tests/test_sampling.py` 用 `pytest.importorskip("torch")`；CI 只装 `.[dev]`，不装 torch，整模块跳过；CUDA 用例再加 `skipif`。外部 CUTLASS 调用约定需要 `nvidia-cutlass-dsl==4.9.0`（`.[cutlass]`），单元测试通过 monkeypatch 避免依赖网络/DSL。
 - `CI=1` 只影响 `tests/check_docs.py` 跳过两个未入库输入件；`pytest` 仍全量收集，缺 torch 的模块自然跳过。
 - **测试规模与覆盖率**：不作为长期结论；以当次 `pytest --collect-only -q` 与 `npm --prefix web run coverage` 输出为准。CI 的 Python 收集项少于本地（torch 模块整体跳过），两边数字不可直接对比。
 
@@ -267,9 +281,9 @@ recipe → ADAPTERS → 门禁（fp32 / fp16 / bf16）
 
 权威来源是 `docs/状态.md`；这里只留干活会用到的指针，不复述明细。
 
-- 当前阶段：阶段 5 已收尾（tag `v0.5.0`）；阶段 6 范围已确认（L9 → 官方计时基线 → 五组件），待 `/start`。
+- 当前阶段：阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）：L9 外部构建、cuBLAS / CUTLASS 基线、五组件；阶段 7 任务卡已建（`docs/任务卡/任务卡-阶段7-内存与精度组.md`），范围与组件口径待负责人确认后 `/start`。
 - 跨会话稳定性结论、成本账单：`—`（空态）。
-- 未获得：FlashAttention 可用构建（py311/cu128 无 wheel，候选被拒）、容器 digest、跨机稳定性、峰值带宽 / roofline。
+- 未获得 / 未实现：FlashAttention 可用构建（py311/cu128 无 wheel，候选被拒）、容器 digest、跨机稳定性、峰值带宽 / roofline；采样 v2 随机抽样与 seed 语义（L10）；CUTLASS C++ 工具链（系统 nvcc 12.4 不支持 sm_120，基线走 `nvidia-cutlass-dsl==4.9.0`）。
 - 已装 `nsys 2026.6.1` / `ncu 2025.3.1`（`~/.local/bin`）；`ncu` 需 Windows 宿主开启 GPU 计数器权限，`diagnose` 尚未自动调用 / 解析其报告（L8）。
-- 测试项数、覆盖率、历史 tag 与验收报告见 `docs/状态.md` 与 `docs/记录/验收报告/`。
+- 测试项数、覆盖率、历史 tag 与验收报告见 `docs/状态.md` 与 `docs/记录/验收报告/`（阶段 6 收尾：pytest 119 / vitest 11，覆盖率 75% / 65.8%）。
 - 开发期恢复依据：状态 + 规约 + 命令 + 任务卡；不依赖启动期输入件。

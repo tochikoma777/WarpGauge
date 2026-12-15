@@ -1,7 +1,7 @@
 # 贡献指南
 
 > **文件名**：CONTRIBUTING.md（固定，不带版本号）
-> **当前版本**：v0.12 · **对应 tag**：`v0.5.0` · **生成日期**：2026-12-13
+> **当前版本**：v0.13 · **对应 tag**：`v0.6.0` · **生成日期**：2026-12-15
 > **维护方**：Agent · **上游文档**：执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么参与、提交规范是什么
@@ -11,7 +11,7 @@
 
 - **文档与骨架校验**：Python `>=3.11,<4`；零第三方依赖。
 - **平台开发**：正式测量环境锁 Python 3.11.x、Node.js 20 LTS（前端）、Docker（工具链隔离）。
-- **GPU / CUDA（2026-12-11 实测）**：RTX 5060 Laptop 8GB、驱动 591.86、compute capability 12.0；PyTorch 2.11.0+cu128、Triton 3.6.0；系统 `nvcc` 为 12.4。Nsight Systems `2026.6.1` 与 Nsight Compute `2025.3.1` 已装在当前 WSL 用户的 `~/.local/opt`，入口 `~/.local/bin/nsys` / `~/.local/bin/ncu`；`ncu` 需 Windows 宿主开启 GPU 性能计数器权限。
+- **GPU / CUDA（2026-12-11 实测，2026-12-15 补充）**：RTX 5060 Laptop 8GB、驱动 591.86、compute capability 12.0；PyTorch 2.11.0+cu128（CUDA runtime 12.8）、Triton 3.6.0（自带 `ptxas` 12.8.93）；系统 `nvcc` 为 12.4（最高 `compute_90`，**不支持 sm_120**，PyTorch / Triton 不依赖它）；CUTLASS 基线走 Python/CuTe DSL，固定依赖 `nvidia-cutlass-dsl==4.9.0`（`pip install -e '.[cutlass]'`），C++ CUTLASS 需另装隔离 CUDA 12.8 工具链。Nsight Systems `2026.6.1` 与 Nsight Compute `2025.3.1` 已装在当前 WSL 用户的 `~/.local/opt`，入口 `~/.local/bin/nsys` / `~/.local/bin/ncu`；`ncu` 需 Windows 宿主开启 GPU 性能计数器权限。
 - **凭据**：API token / 云凭据只放仓库外环境文件；不提交、不进日志、不进报告。
 
 ## 运行与测试
@@ -27,6 +27,7 @@ CI=1 python tests/check_docs.py
 python3.11 -m venv .venv
 .venv/bin/python -m pip install -e '.[dev]'
 .venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
+.venv/bin/python -m pip install -e '.[cutlass]'  # 可选：CUTLASS CuTe DSL 基线（固定 4.9.0）
 
 # 全部测试
 .venv/bin/python -m pytest tests/ -q
@@ -44,6 +45,11 @@ python3.11 -m venv .venv
 .venv/bin/warp-gauge probe
 .venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs
 .venv/bin/warp-gauge run --recipe recipes/gemm_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/activation_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/norm_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/rope_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/fused_gemm_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/sampling_smoke.json --data tmp/runs
 .venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool cuda_events
 .venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000
 
@@ -60,13 +66,15 @@ npm --prefix web run coverage
 npm --prefix web run build
 ```
 
-> 正确性门禁不可跳过；`run` 只会对通过门禁的候选计时。诊断运行必须引用已成功的 timing 父记录；`diagnose --tool nsys|ncu` 当前只做版本探测并保留 `not_available + reason`，尚未自动调用/解析 Nsight 报告；真实接入需另开任务卡。CI 模式只用于无未入库输入件的环境，不替代负责人本地完整校验。
+> 正确性门禁不可跳过；`run` 只会对通过门禁的候选计时；门禁按 manifest `dtype_support` / `shape_constraints` 将未声明项记 `skipped + reason`（不计通过、不阻断已声明项）。诊断运行必须引用已成功的 timing 父记录；`diagnose --tool nsys|ncu` 当前只做版本探测并保留 `not_available + reason`，尚未自动调用/解析 Nsight 报告；真实接入需另开任务卡。外部固定 commit 候选支持 GitHub tarball 或 `github_files` 声明文件快照，`build` / `run` 需网络访问 `api.github.com`；不执行外部仓库构建脚本。采样 v1 仅做确定性过滤分布（无随机抽样 / seed，见 L10）。CI 模式只用于无未入库输入件的环境，不替代负责人本地完整校验。
 
 ## 门禁
 
 - 测试全绿；文档校验通过。
 - 候选必须由人工闸门 `approved` 才能构建；拒绝必须写原因，不自动批准，不把 `pending` 当通过。
 - 不伪造固定 commit、构建产物 hash、builder digest 或安装成功；拒绝 / 失败 / 跳过记录保留且可见。
+- 不伪造外部源 commit / 源码快照 hash；外部源码只按固定 commit 获取，快照 hash 与 builder digest 可复核；不执行外部仓库构建脚本。
+- 门禁按 manifest 声明跳过不支持 dtype / shape 时必须记 `skipped + reason`，不得把 skipped 当通过，也不得为通过而放宽容差。
 - 构建成功不等于测量通过；仍须完整正确性门禁与真实 timing run。
 - 可视化改动必须有 DOM / 浏览器级断言，至少覆盖图表水印、失败点、空态与导出入口。
 - 图表不得截断坐标轴、省略误差棒、只画中位数或隐藏失败点；公开导出必须过滤 private / closed。
@@ -95,8 +103,8 @@ npm --prefix web run build
 - 候选入口：先提交 `CandidateCard`（声称值标 `unreproduced`），由人工闸门 `approved` 后执行 `build`；不得绕过闸门或伪造构建产物。
 - `BuildArtifact` 至少记录固定 commit、`builder_digest`、`artifact_hash`、`build_mode` 与构建状态；失败 / 跳过必须写原因。
 - `run --build-artifact` 只测量构建产物的最终 manifest；构建成功仍须通过正确性门禁。
-- 新增组件：枚举值 + 参考实现 + shape/dtype 矩阵 + 冒烟；不改测量与记录契约；组件间不合并排名。
-- 新增实现：在对应组件注册 shape / 参考 / 容差 / 调用约定，在 `adapters/` 加 manifest 工厂与 `invoke`，并补 `build` 验证器。
+- 新增组件：枚举值 + 组件模块（shape / 参考 / 容差 / 输入生成）+ 候选适配器 + 协议 + 冒烟 recipe；不改测量与记录契约；组件间不合并排名。当前组件模块：`correctness.py`（attention）、`gemm.py`、`activation.py`、`norm.py`、`rope.py`、`fused_gemm.py`、`sampling.py`；本地适配器位于 `adapters/triton_*.py`，构建验证需在 `retrieval.py` 的 `_BUILD_VERIFIERS` 登记。
+- 新增实现：在对应组件注册 shape / 参考 / 容差 / 调用约定，在 `adapters/` 加 manifest 工厂与 `invoke`，并补 `build` 验证器；外部固定 commit 候选需在候选卡 `extensions` 声明 `entry_path` / `entry_function` / `component` / `call_style` / `language` / `dtype_support` / `shape_constraints` / `license_text_ref`（可选 `source_mode` / `include_paths`）。
 - 契约变更视为破坏性变更，需迁移说明与契约测试。
 
 ## 文档分工
