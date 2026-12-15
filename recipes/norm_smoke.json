@@ -1,0 +1,9 @@
+{
+  "component": "norm",
+  "shape_id": "norm_base",
+  "dtype": "fp32",
+  "seed": 0,
+  "distribution": "normal",
+  "protocol": "norm_warm_v1",
+  "adapters": ["triton_rmsnorm@1"]
+}

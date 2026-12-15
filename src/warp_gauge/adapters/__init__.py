@@ -9,6 +9,7 @@ from typing import Any, Callable
 from .cublas_gemm import cublas_gemm
 from .triton_attention import triton_attention
 from .triton_gemm import triton_gemm
+from .triton_rmsnorm import triton_rmsnorm
 from .triton_silu import triton_silu
 from ..correctness import reference_attention
 
@@ -17,6 +18,7 @@ SDPA_ADAPTER_VERSION = "sdpa_math_wrapper@1"
 TRITON_GEMM_ADAPTER_VERSION = "triton_gemm@1"
 CUBLAS_GEMM_ADAPTER_VERSION = "cublas_torch_mm@1"
 TRITON_SILU_ADAPTER_VERSION = "triton_silu@1"
+TRITON_RMSNORM_ADAPTER_VERSION = "triton_rmsnorm@1"
 
 
 def _repo_commit() -> str | None:
@@ -135,6 +137,25 @@ def triton_silu_manifest() -> dict[str, Any]:
     )
 
 
+def triton_rmsnorm_manifest() -> dict[str, Any]:
+    return manifest(
+        name="triton-rmsnorm",
+        language="triton",
+        adapter_version=TRITON_RMSNORM_ADAPTER_VERSION,
+        component="norm",
+        shape_constraints={
+            "shape_id": [
+                "norm_min",
+                "norm_odd",
+                "norm_base",
+                "norm_llama",
+                "norm_large",
+            ]
+        },
+        alignment_constraints={},
+    )
+
+
 def sdpa_invoke(q, k, v, *, causal: bool, scale: float | None = None):
     return reference_attention(q, k, v, causal=causal, scale=scale)
 
@@ -153,6 +174,10 @@ def cublas_gemm_invoke(a, b):
 
 def triton_silu_invoke(x):
     return triton_silu(x)
+
+
+def triton_rmsnorm_invoke(x, weight):
+    return triton_rmsnorm(x, weight)
 
 
 ADAPTERS: list[dict[str, Any]] = [
@@ -180,6 +205,11 @@ ADAPTERS: list[dict[str, Any]] = [
         "manifest": triton_silu_manifest(),
         "invoke": triton_silu_invoke,
         "adapter_version": TRITON_SILU_ADAPTER_VERSION,
+    },
+    {
+        "manifest": triton_rmsnorm_manifest(),
+        "invoke": triton_rmsnorm_invoke,
+        "adapter_version": TRITON_RMSNORM_ADAPTER_VERSION,
     },
 ]
 

@@ -56,6 +56,10 @@ def activation_warm_v1() -> dict[str, Any]:
     return _protocol("activation_warm_v1")
 
 
+def norm_warm_v1() -> dict[str, Any]:
+    return _protocol("norm_warm_v1")
+
+
 def protocol_for(component: str) -> dict[str, Any]:
     return _protocol(get_component(component).protocol_version)
 
