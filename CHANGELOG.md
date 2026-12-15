@@ -1,10 +1,35 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.11 · **对应 tag**：`v0.6.0` · **生成日期**：2026-12-15
+> **当前版本**：v0.12 · **对应 tag**：`v0.7.0` · **生成日期**：2026-12-15
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
+
+## [0.7.0] - 2026-12-15
+
+阶段 7 内存与精度组（KV cache / 量化 / MoE）。代码/测试提交 `f4e5e30` / `134c006`；验收报告 `docs/记录/验收报告/阶段7-—-2026-12-15.md`；tag `v0.7.0` 由 `/end` 打在代码/测试提交。
+
+### Added
+
+- KV cache 组件：`kv_cache.py`（5 独立 shape `kv_min` / `kv_odd` / `kv_decode` / `kv_base` / `kv_large`，`reference_kv_cache_copy_torch@1`，out-of-place 连续追加且不修改输入缓存）与 `adapters/triton_kv_cache.py`（`triton_kv_cache@1`、`kv_cache_warm_v1`）。
+- 量化组件：`quantization.py`（5 独立 shape `quant_min` / `quant_odd` / `quant_base` / `quant_wide` / `quant_large`，INT8 对称 per-tensor 动态 W8A8 量化数学参考 `reference_quant_gemm_torch@1`）与 `adapters/triton_quant_gemm.py`（`triton_quant_gemm@1`、`quant_gemm_warm_v1`）。
+- MoE 组件：`moe.py`（5 独立 shape `moe_min` / `moe_odd` / `moe_base` / `moe_wide` / `moe_large`，top-k 路由 + 专家加权累加，并列按专家索引升序，`reference_moe_torch@1`）与 `adapters/triton_moe.py`（`triton_moe@1`、`moe_warm_v1`）。
+- 门禁支持 tuple 输出（KV cache `(k, v)`），单 tensor 报告与哈希行为保持；构建验证新增三个 `_BUILD_VERIFIERS` 分支。
+- 三个独立 recipe：`recipes/kv_cache_smoke.json`、`recipes/quantization_smoke.json`、`recipes/moe_smoke.json`；前端组件标签新增 KV Cache / Quantization / MoE；测试新增 `tests/test_kv_cache.py`、`tests/test_quantization.py`、`tests/test_moe.py` 与 DOM 组件标签断言。
+
+### Data
+
+- 候选 / 闸门 / 构建：`triton_kv_cache@1` `candidate_id=1be201ed…` → `decision_id=77480792…` → `build_artifact_id=235ec683…` built；`triton_quant_gemm@1` `e959b5ef…` → `44640841…` → `79f279f7…` built；`triton_moe@1` `087feeae…` → `ef89c32d…` → `0857353a…` built；均指向 `134c006`，共享源码快照 `artifact_hash=bf038850…`。
+- 端到端 `run --build-artifact`（fp32，500 样本 / 5 轮，门禁 `passed`）：KV cache `run_id=01a279e3-9b85-71b9-9e06-8007701b8779`、`record_hash=9860c8ef…`、中位 `0.090240 ms`；量化 `run_id=01a279e3-aad1-79e3-b28e-84a1ea2c871f`、`record_hash=c888b9c6…`、中位 `0.276960 ms`；MoE `run_id=01a279e3-be5a-7376-9d86-fc125543b409`、`record_hash=878a5d22…`、中位 `0.238608 ms`。证据目录 `tmp/stage7-runs/data/`。
+- 测试：pytest 137 / vitest 14；覆盖率 pytest 74%（3636 statements / 942 missed）/ vitest 66.07% statements；`npm --prefix web run build` 通过。
+
+### Known limits
+
+- KV cache v1 仅 out-of-place 连续追加；paged / block-table / in-place 留待 v2。
+- 量化 v1 仅 INT8 对称 per-tensor 动态 W8A8；非对称 zero-point、per-channel / per-block、FP8、INT4 打包留待后续。
+- MoE v1 无容量丢弃；容量因子 / token drop / auxiliary loss 留待 v2。
+- 单会话协议冒烟不构成跨会话 / 跨机稳定性；不跨组件合并排名；L8 / L10 不纳入本阶段。
 
 ## [0.6.0] - 2026-12-15
 

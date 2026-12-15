@@ -1,7 +1,7 @@
 # 贡献指南
 
 > **文件名**：CONTRIBUTING.md（固定，不带版本号）
-> **当前版本**：v0.13 · **对应 tag**：`v0.6.0` · **生成日期**：2026-12-15
+> **当前版本**：v0.14 · **对应 tag**：`v0.7.0` · **生成日期**：2026-12-15
 > **维护方**：Agent · **上游文档**：执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么参与、提交规范是什么
@@ -50,6 +50,9 @@ python3.11 -m venv .venv
 .venv/bin/warp-gauge run --recipe recipes/rope_smoke.json --data tmp/runs
 .venv/bin/warp-gauge run --recipe recipes/fused_gemm_smoke.json --data tmp/runs
 .venv/bin/warp-gauge run --recipe recipes/sampling_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/kv_cache_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/quantization_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/moe_smoke.json --data tmp/runs
 .venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool cuda_events
 .venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000
 
@@ -66,7 +69,7 @@ npm --prefix web run coverage
 npm --prefix web run build
 ```
 
-> 正确性门禁不可跳过；`run` 只会对通过门禁的候选计时；门禁按 manifest `dtype_support` / `shape_constraints` 将未声明项记 `skipped + reason`（不计通过、不阻断已声明项）。诊断运行必须引用已成功的 timing 父记录；`diagnose --tool nsys|ncu` 当前只做版本探测并保留 `not_available + reason`，尚未自动调用/解析 Nsight 报告；真实接入需另开任务卡。外部固定 commit 候选支持 GitHub tarball 或 `github_files` 声明文件快照，`build` / `run` 需网络访问 `api.github.com`；不执行外部仓库构建脚本。采样 v1 仅做确定性过滤分布（无随机抽样 / seed，见 L10）。CI 模式只用于无未入库输入件的环境，不替代负责人本地完整校验。
+> 正确性门禁不可跳过；`run` 只会对通过门禁的候选计时；门禁按 manifest `dtype_support` / `shape_constraints` 将未声明项记 `skipped + reason`（不计通过、不阻断已声明项）。诊断运行必须引用已成功的 timing 父记录；`diagnose --tool nsys|ncu` 当前只做版本探测并保留 `not_available + reason`，尚未自动调用/解析 Nsight 报告；真实接入需另开任务卡。外部固定 commit 候选支持 GitHub tarball 或 `github_files` 声明文件快照，`build` / `run` 需网络访问 `api.github.com`；不执行外部仓库构建脚本。采样 v1 仅做确定性过滤分布（无随机抽样 / seed，见 L10）。KV cache 为 out-of-place 连续追加（不修改输入缓存，paged / in-place 留待 v2）；量化参考为 INT8 对称 per-tensor 动态 W8A8 量化数学参考（非未量化 fp32 GEMM；非对称 / per-channel / FP8 / INT4 留待后续）；MoE 为 top-k 路由 + 专家加权累加（无容量丢弃，并列按专家索引升序；容量因子 / token drop 留待 v2）。CI 模式只用于无未入库输入件的环境，不替代负责人本地完整校验。
 
 ## 门禁
 
@@ -103,7 +106,7 @@ npm --prefix web run build
 - 候选入口：先提交 `CandidateCard`（声称值标 `unreproduced`），由人工闸门 `approved` 后执行 `build`；不得绕过闸门或伪造构建产物。
 - `BuildArtifact` 至少记录固定 commit、`builder_digest`、`artifact_hash`、`build_mode` 与构建状态；失败 / 跳过必须写原因。
 - `run --build-artifact` 只测量构建产物的最终 manifest；构建成功仍须通过正确性门禁。
-- 新增组件：枚举值 + 组件模块（shape / 参考 / 容差 / 输入生成）+ 候选适配器 + 协议 + 冒烟 recipe；不改测量与记录契约；组件间不合并排名。当前组件模块：`correctness.py`（attention）、`gemm.py`、`activation.py`、`norm.py`、`rope.py`、`fused_gemm.py`、`sampling.py`；本地适配器位于 `adapters/triton_*.py`，构建验证需在 `retrieval.py` 的 `_BUILD_VERIFIERS` 登记。
+- 新增组件：枚举值 + 组件模块（shape / 参考 / 容差 / 输入生成）+ 候选适配器 + 协议 + 冒烟 recipe；不改测量与记录契约；组件间不合并排名。当前组件模块：`correctness.py`（attention）、`gemm.py`、`activation.py`、`norm.py`、`rope.py`、`fused_gemm.py`、`sampling.py`、`kv_cache.py`、`quantization.py`、`moe.py`；本地适配器位于 `adapters/triton_*.py`，构建验证需在 `retrieval.py` 的 `_BUILD_VERIFIERS` 登记。
 - 新增实现：在对应组件注册 shape / 参考 / 容差 / 调用约定，在 `adapters/` 加 manifest 工厂与 `invoke`，并补 `build` 验证器；外部固定 commit 候选需在候选卡 `extensions` 声明 `entry_path` / `entry_function` / `component` / `call_style` / `language` / `dtype_support` / `shape_constraints` / `license_text_ref`（可选 `source_mode` / `include_paths`）。
 - 契约变更视为破坏性变更，需迁移说明与契约测试。
 
