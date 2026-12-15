@@ -65,7 +65,7 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 **当前可执行链路**：`candidate submit` → GateDecision（人工 `approved` / `rejected`）→ `build`（固定 commit 快照 + 产物 hash + builder digest；支持本地源码、外部 GitHub 固定 commit tarball/按文件快照）→ `run --build-artifact` 正确性门禁（按 manifest `dtype_support` / `shape_constraints` 记 `skipped + reason`）→ 组件固定协议计时（`attention_warm_v1` / `gemm_warm_v1` / `activation_warm_v1` / `norm_warm_v1` / `rope_warm_v1` / `fused_gemm_warm_v1` / `sampling_warm_v1`）→ append-only RunRecord → ViewMetric / 稳定性派生 → ChartSpec → 只读 API（`/runs` `/views` `/charts` `/diagnosis` `/candidates` `/builds`）→ React 图表 / 候选区 / SVG 导出；`warp-gauge diagnose` 从 timing 父记录派生 timeline / profiling RunRecord 与 DiagnosticReport / RuleHit，经 `/diagnosis` 与前端下钻展示；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
 
-**当前阶段**：阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）：L9 外部固定 commit 构建、cuBLAS / CUTLASS 计时基线、五组件（激活 SiLU / Norm RMSNorm / RoPE / 融合 GEMM / 采样 v1 确定性过滤）。阶段 7 任务卡已建（`docs/任务卡/任务卡-阶段7-内存与精度组.md`），范围与组件口径待负责人确认后 `/start`；D17 已复查。采样随机抽样 / seed 见 L10。
+**当前阶段**：阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）：L9 外部固定 commit 构建、cuBLAS / CUTLASS 计时基线、五组件（激活 SiLU / Norm RMSNorm / RoPE / 融合 GEMM / 采样 v1 确定性过滤）。阶段 7 任务卡已建（`docs/任务卡/任务卡-阶段7-内存与精度组.md`），范围与组件口径已确认（KV cache → 量化 → MoE；L8 / L10 不纳入），待 `/start`；D17 已复查。采样随机抽样 / seed 见 L10。
 
 当前已建 `src/warp_gauge/`、`web/`、`recipes/`；`datasets/` 尚无实际用例，未建空壳。无 lint / 诊断命令；构建使用 `npm --prefix web run build`。
 
@@ -281,7 +281,7 @@ sources/<build_artifact_id>/  # 外部构建运行时解包缓存（可重建）
 
 权威来源是 `docs/状态.md`；这里只留干活会用到的指针，不复述明细。
 
-- 当前阶段：阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）：L9 外部构建、cuBLAS / CUTLASS 基线、五组件；阶段 7 任务卡已建（`docs/任务卡/任务卡-阶段7-内存与精度组.md`），范围与组件口径待负责人确认后 `/start`。
+- 当前阶段：阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）：L9 外部构建、cuBLAS / CUTLASS 基线、五组件；阶段 7 任务卡已建（`docs/任务卡/任务卡-阶段7-内存与精度组.md`），范围与组件口径已确认（KV cache → 量化 → MoE；L8 / L10 不纳入），待 `/start`。
 - 跨会话稳定性结论、成本账单：`—`（空态）。
 - 未获得 / 未实现：FlashAttention 可用构建（py311/cu128 无 wheel，候选被拒）、容器 digest、跨机稳定性、峰值带宽 / roofline；采样 v2 随机抽样与 seed 语义（L10）；CUTLASS C++ 工具链（系统 nvcc 12.4 不支持 sm_120，基线走 `nvidia-cutlass-dsl==4.9.0`）。
 - 已装 `nsys 2026.6.1` / `ncu 2025.3.1`（`~/.local/bin`）；`ncu` 需 Windows 宿主开启 GPU 计数器权限，`diagnose` 尚未自动调用 / 解析其报告（L8）。

@@ -22,7 +22,7 @@
 
 ## 当前状态
 
-**阶段 6 已收尾（tag `v0.6.0`）；阶段 7 任务卡已建，待 `/start` 并确认组件口径。** 当前已交付：L9 外部固定 commit 源构建（GitHub tarball / 按声明文件快照）与快照加载测量；cuBLAS（`torch.mm`）与 CUTLASS（CuTe DSL `4.9.0`）计时基线；五组件（激活 SiLU / Norm RMSNorm / RoPE split-half / 融合 GEMM bias+GELU tanh / 采样 v1 确定性 top-k/top-p/temperature 过滤）；正确性门禁、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出、timeline 诊断与候选 / 人工闸门 / 隔离构建链路。
+**阶段 6 已收尾（tag `v0.6.0`）；阶段 7 任务卡已建，范围与组件口径已确认（KV cache → 量化 → MoE；L8 / L10 不纳入），待 `/start`。** 当前已交付：L9 外部固定 commit 源构建（GitHub tarball / 按声明文件快照）与快照加载测量；cuBLAS（`torch.mm`）与 CUTLASS（CuTe DSL `4.9.0`）计时基线；五组件（激活 SiLU / Norm RMSNorm / RoPE split-half / 融合 GEMM bias+GELU tanh / 采样 v1 确定性 top-k/top-p/temperature 过滤）；正确性门禁、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出、timeline 诊断与候选 / 人工闸门 / 隔离构建链路。
 
 - 阶段 6 实测（单会话协议冒烟，RTX 5060 Laptop 8GB）：五组件 fp32 各 500 样本 / 5 轮——激活 `0.038128 ms`、Norm `0.021696 ms`、RoPE `0.024016 ms`、融合 GEMM `0.081728 ms`、采样 `0.026192 ms`；L9 外部候选 ByteDance-Seed/VeOmni @ `68d112c4…` 门禁通过并入库（fp16 `gemm_odd`，中位 `0.034576 ms`）。
 - 官方基线：cuBLAS fp32 `gemm_base` 中位 `0.047120 ms`（同版本对比 Triton `0.060192 ms`）；fp16 `gemm_base` Triton `0.035552 ms` / cuBLAS `0.024800 ms` / CUTLASS `0.101920 ms`（CUTLASS 含 CuTe DSL 包装层开销，仅作分列比较）。
