@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import activation, gemm, norm
+from . import activation, gemm, norm, rope
 from .canonical import content_id
 from .correctness import (
     DTYPE_TOLERANCES as ATTENTION_TOLERANCES,
@@ -85,6 +85,17 @@ COMPONENTS: dict[str, ComponentSpec] = {
         call_kwargs=norm.norm_call_kwargs,
         input_names=("x", "weight"),
         protocol_version="norm_warm_v1",
+    ),
+    "rope": ComponentSpec(
+        name="rope",
+        shapes=rope.SHAPES,
+        reference_id=rope.REFERENCE_ID,
+        tolerances=rope.DTYPE_TOLERANCES,
+        generate=rope.generate_rope_inputs,
+        reference=rope.reference_rope,
+        call_kwargs=rope.rope_call_kwargs,
+        input_names=("x",),
+        protocol_version="rope_warm_v1",
     ),
 }
 

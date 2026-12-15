@@ -10,6 +10,7 @@ from .cublas_gemm import cublas_gemm
 from .triton_attention import triton_attention
 from .triton_gemm import triton_gemm
 from .triton_rmsnorm import triton_rmsnorm
+from .triton_rope import triton_rope
 from .triton_silu import triton_silu
 from ..correctness import reference_attention
 
@@ -19,6 +20,7 @@ TRITON_GEMM_ADAPTER_VERSION = "triton_gemm@1"
 CUBLAS_GEMM_ADAPTER_VERSION = "cublas_torch_mm@1"
 TRITON_SILU_ADAPTER_VERSION = "triton_silu@1"
 TRITON_RMSNORM_ADAPTER_VERSION = "triton_rmsnorm@1"
+TRITON_ROPE_ADAPTER_VERSION = "triton_rope@1"
 
 
 def _repo_commit() -> str | None:
@@ -156,6 +158,25 @@ def triton_rmsnorm_manifest() -> dict[str, Any]:
     )
 
 
+def triton_rope_manifest() -> dict[str, Any]:
+    return manifest(
+        name="triton-rope",
+        language="triton",
+        adapter_version=TRITON_ROPE_ADAPTER_VERSION,
+        component="rope",
+        shape_constraints={
+            "shape_id": [
+                "rope_min",
+                "rope_odd",
+                "rope_base",
+                "rope_llama",
+                "rope_large",
+            ]
+        },
+        alignment_constraints={},
+    )
+
+
 def sdpa_invoke(q, k, v, *, causal: bool, scale: float | None = None):
     return reference_attention(q, k, v, causal=causal, scale=scale)
 
@@ -178,6 +199,10 @@ def triton_silu_invoke(x):
 
 def triton_rmsnorm_invoke(x, weight):
     return triton_rmsnorm(x, weight)
+
+
+def triton_rope_invoke(x):
+    return triton_rope(x)
 
 
 ADAPTERS: list[dict[str, Any]] = [
@@ -210,6 +235,11 @@ ADAPTERS: list[dict[str, Any]] = [
         "manifest": triton_rmsnorm_manifest(),
         "invoke": triton_rmsnorm_invoke,
         "adapter_version": TRITON_RMSNORM_ADAPTER_VERSION,
+    },
+    {
+        "manifest": triton_rope_manifest(),
+        "invoke": triton_rope_invoke,
+        "adapter_version": TRITON_ROPE_ADAPTER_VERSION,
     },
 ]
 

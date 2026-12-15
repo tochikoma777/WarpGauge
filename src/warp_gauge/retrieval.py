@@ -300,6 +300,7 @@ _BUILD_VERIFIERS = {
     "cublas_torch_mm@1": ("cublas_gemm.py", "cublas_gemm", "gemm"),
     "triton_silu@1": ("triton_silu.py", "triton_silu", "activation"),
     "triton_rmsnorm@1": ("triton_rmsnorm.py", "triton_rmsnorm", "norm"),
+    "triton_rope@1": ("triton_rope.py", "triton_rope", "rope"),
 }
 
 
@@ -343,6 +344,10 @@ def _verify_snapshot(snapshot: bytes, adapter_version: str | None) -> tuple[bool
                 x = torch.randn(2, 4, 64, device="cuda", dtype=torch.float16)
                 w = torch.randn(64, device="cuda", dtype=torch.float16)
                 out = function(x, w)
+                expected = x.shape
+            elif kind == "rope":
+                x = torch.randn(1, 2, 8, 64, device="cuda", dtype=torch.float16)
+                out = function(x)
                 expected = x.shape
             else:
                 a = torch.randn(32, 32, device="cuda", dtype=torch.float16)

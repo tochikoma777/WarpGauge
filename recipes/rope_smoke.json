@@ -1,0 +1,9 @@
+{
+  "component": "rope",
+  "shape_id": "rope_base",
+  "dtype": "fp32",
+  "seed": 0,
+  "distribution": "normal",
+  "protocol": "rope_warm_v1",
+  "adapters": ["triton_rope@1"]
+}
