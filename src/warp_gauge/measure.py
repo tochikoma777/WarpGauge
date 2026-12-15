@@ -64,6 +64,10 @@ def rope_warm_v1() -> dict[str, Any]:
     return _protocol("rope_warm_v1")
 
 
+def fused_gemm_warm_v1() -> dict[str, Any]:
+    return _protocol("fused_gemm_warm_v1")
+
+
 def protocol_for(component: str) -> dict[str, Any]:
     return _protocol(get_component(component).protocol_version)
 

@@ -12,6 +12,7 @@ from .triton_gemm import triton_gemm
 from .triton_rmsnorm import triton_rmsnorm
 from .triton_rope import triton_rope
 from .triton_silu import triton_silu
+from .triton_fused_gemm import triton_fused_gemm
 from ..correctness import reference_attention
 
 TRITON_ADAPTER_VERSION = "triton_attention_fwd@1"
@@ -21,6 +22,7 @@ CUBLAS_GEMM_ADAPTER_VERSION = "cublas_torch_mm@1"
 TRITON_SILU_ADAPTER_VERSION = "triton_silu@1"
 TRITON_RMSNORM_ADAPTER_VERSION = "triton_rmsnorm@1"
 TRITON_ROPE_ADAPTER_VERSION = "triton_rope@1"
+TRITON_FUSED_GEMM_ADAPTER_VERSION = "triton_fused_gemm@1"
 
 
 def _repo_commit() -> str | None:
@@ -177,6 +179,25 @@ def triton_rope_manifest() -> dict[str, Any]:
     )
 
 
+def triton_fused_gemm_manifest() -> dict[str, Any]:
+    return manifest(
+        name="triton-fused-gemm",
+        language="triton",
+        adapter_version=TRITON_FUSED_GEMM_ADAPTER_VERSION,
+        component="fused_gemm",
+        shape_constraints={
+            "shape_id": [
+                "fused_min",
+                "fused_odd",
+                "fused_base",
+                "fused_wide",
+                "fused_large",
+            ]
+        },
+        alignment_constraints={},
+    )
+
+
 def sdpa_invoke(q, k, v, *, causal: bool, scale: float | None = None):
     return reference_attention(q, k, v, causal=causal, scale=scale)
 
@@ -203,6 +224,10 @@ def triton_rmsnorm_invoke(x, weight):
 
 def triton_rope_invoke(x):
     return triton_rope(x)
+
+
+def triton_fused_gemm_invoke(a, b, bias):
+    return triton_fused_gemm(a, b, bias)
 
 
 ADAPTERS: list[dict[str, Any]] = [
@@ -240,6 +265,11 @@ ADAPTERS: list[dict[str, Any]] = [
         "manifest": triton_rope_manifest(),
         "invoke": triton_rope_invoke,
         "adapter_version": TRITON_ROPE_ADAPTER_VERSION,
+    },
+    {
+        "manifest": triton_fused_gemm_manifest(),
+        "invoke": triton_fused_gemm_invoke,
+        "adapter_version": TRITON_FUSED_GEMM_ADAPTER_VERSION,
     },
 ]
 

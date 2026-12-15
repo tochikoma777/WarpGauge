@@ -18,6 +18,7 @@ const COMPONENT_LABELS: Record<string, string> = {
   activation: "Activation",
   norm: "Norm",
   rope: "RoPE",
+  fused_gemm: "Fused GEMM",
 };
 
 const includePrivate = "include_private=true";

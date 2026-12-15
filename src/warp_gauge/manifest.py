@@ -14,6 +14,7 @@ SCHEMA_VERSION = "implementation_manifest@1"
 COMPONENTS = {
     "attention",
     "gemm",
+    "fused_gemm",
     "moe",
     "norm",
     "rope",

@@ -1,0 +1,9 @@
+{
+  "component": "fused_gemm",
+  "shape_id": "fused_base",
+  "dtype": "fp32",
+  "seed": 0,
+  "distribution": "normal",
+  "protocol": "fused_gemm_warm_v1",
+  "adapters": ["triton_fused_gemm@1"]
+}

@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import activation, gemm, norm, rope
+from . import activation, fused_gemm, gemm, norm, rope
 from .canonical import content_id
 from .correctness import (
     DTYPE_TOLERANCES as ATTENTION_TOLERANCES,
@@ -96,6 +96,18 @@ COMPONENTS: dict[str, ComponentSpec] = {
         call_kwargs=rope.rope_call_kwargs,
         input_names=("x",),
         protocol_version="rope_warm_v1",
+    ),
+    "fused_gemm": ComponentSpec(
+        name="fused_gemm",
+        shapes=fused_gemm.SHAPES,
+        reference_id=fused_gemm.REFERENCE_ID,
+        tolerances=fused_gemm.DTYPE_TOLERANCES,
+        generate=fused_gemm.generate_fused_gemm_inputs,
+        reference=fused_gemm.reference_fused_gemm,
+        call_kwargs=fused_gemm.fused_gemm_call_kwargs,
+        input_names=("a", "b", "bias"),
+        protocol_version="fused_gemm_warm_v1",
+        tolerance_scope="matrix",
     ),
 }
 
