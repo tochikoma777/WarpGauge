@@ -383,6 +383,100 @@ describe("App", () => {
     act(() => root.unmount());
   });
 
+  it("shows the KV Cache component label and keeps component selection isolated", async () => {
+    stubFetch({
+      "/runs": {
+        runs: [
+          {
+            run_id: "run-kv",
+            record_hash: "d".repeat(64),
+            impl_id: "c".repeat(64),
+            adapter_version: "triton_kv_cache@1",
+            run_class: "timing",
+            status: "succeeded",
+            started_at: "2026-12-15T10:00:00.000Z",
+            dtype: "fp32",
+            shape_id: "kv_base",
+            component: "kv_cache",
+            visibility: "public",
+          },
+        ],
+      },
+      "/views": { views: [] },
+      "/charts": {
+        charts: [{ ...pareto, component: "kv_cache", title: "速度 × 正确性 Pareto（fp32）" }],
+      },
+    });
+
+    const { container, root } = await renderApp();
+    expect(container.textContent).toContain("WarpGauge · KV Cache 可视化");
+    const select = container.querySelector(
+      '[data-testid="component-select"]',
+    ) as HTMLSelectElement;
+    expect(select.textContent).toContain("KV Cache");
+    act(() => root.unmount());
+  });
+
+  it("shows the Quantization component label", async () => {
+    stubFetch({
+      "/runs": {
+        runs: [
+          {
+            run_id: "run-quant",
+            record_hash: "d".repeat(64),
+            impl_id: "c".repeat(64),
+            adapter_version: "triton_quant_gemm@1",
+            run_class: "timing",
+            status: "succeeded",
+            started_at: "2026-12-15T10:00:00.000Z",
+            dtype: "fp32",
+            shape_id: "quant_base",
+            component: "quantization",
+            visibility: "public",
+          },
+        ],
+      },
+      "/views": { views: [] },
+      "/charts": {
+        charts: [{ ...pareto, component: "quantization", title: "速度 × 正确性 Pareto（fp32）" }],
+      },
+    });
+
+    const { container, root } = await renderApp();
+    expect(container.textContent).toContain("WarpGauge · Quantization 可视化");
+    act(() => root.unmount());
+  });
+
+  it("shows the MoE component label", async () => {
+    stubFetch({
+      "/runs": {
+        runs: [
+          {
+            run_id: "run-moe",
+            record_hash: "d".repeat(64),
+            impl_id: "c".repeat(64),
+            adapter_version: "triton_moe@1",
+            run_class: "timing",
+            status: "succeeded",
+            started_at: "2026-12-15T10:00:00.000Z",
+            dtype: "fp32",
+            shape_id: "moe_base",
+            component: "moe",
+            visibility: "public",
+          },
+        ],
+      },
+      "/views": { views: [] },
+      "/charts": {
+        charts: [{ ...pareto, component: "moe", title: "速度 × 正确性 Pareto（fp32）" }],
+      },
+    });
+
+    const { container, root } = await renderApp();
+    expect(container.textContent).toContain("WarpGauge · MoE 可视化");
+    act(() => root.unmount());
+  });
+
   it("shows the empty state when no runs exist", async () => {
     stubFetch({
       "/runs": { runs: [] },
