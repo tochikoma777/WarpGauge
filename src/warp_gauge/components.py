@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import activation, fused_gemm, gemm, norm, rope, sampling
+from . import activation, fused_gemm, gemm, kv_cache, moe, norm, quantization, rope, sampling
 from .canonical import content_id
 from .correctness import (
     DTYPE_TOLERANCES as ATTENTION_TOLERANCES,
@@ -119,6 +119,41 @@ COMPONENTS: dict[str, ComponentSpec] = {
         call_kwargs=sampling.sampling_call_kwargs,
         input_names=("logits",),
         protocol_version="sampling_warm_v1",
+    ),
+    "kv_cache": ComponentSpec(
+        name="kv_cache",
+        shapes=kv_cache.SHAPES,
+        reference_id=kv_cache.REFERENCE_ID,
+        tolerances=kv_cache.DTYPE_TOLERANCES,
+        generate=kv_cache.generate_kv_cache_inputs,
+        reference=kv_cache.reference_kv_cache_copy,
+        call_kwargs=kv_cache.kv_cache_call_kwargs,
+        input_names=("cache_k", "cache_v", "k_new", "v_new"),
+        protocol_version="kv_cache_warm_v1",
+    ),
+    "quantization": ComponentSpec(
+        name="quantization",
+        shapes=quantization.SHAPES,
+        reference_id=quantization.REFERENCE_ID,
+        tolerances=quantization.DTYPE_TOLERANCES,
+        generate=quantization.generate_quantization_inputs,
+        reference=quantization.reference_quant_gemm,
+        call_kwargs=quantization.quantization_call_kwargs,
+        input_names=("a", "b"),
+        protocol_version="quant_gemm_warm_v1",
+        tolerance_scope="matrix",
+    ),
+    "moe": ComponentSpec(
+        name="moe",
+        shapes=moe.SHAPES,
+        reference_id=moe.REFERENCE_ID,
+        tolerances=moe.DTYPE_TOLERANCES,
+        generate=moe.generate_moe_inputs,
+        reference=moe.reference_moe,
+        call_kwargs=moe.moe_call_kwargs,
+        input_names=("x", "router_weight", "expert_weights"),
+        protocol_version="moe_warm_v1",
+        tolerance_scope="matrix",
     ),
 }
 

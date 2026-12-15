@@ -83,17 +83,41 @@ def reference_attention(q, k, v, *, causal: bool, scale: float | None = None):
     return out.to(q.dtype)
 
 
-def _finite(tensor) -> bool:
-    return bool(torch.isfinite(tensor).all().item())
+def _as_outputs(value) -> tuple:
+    if isinstance(value, (tuple, list)):
+        return tuple(value)
+    return (value,)
 
 
-def _digest(tensor) -> str:
-    raw = tensor.detach().contiguous().cpu().view(torch.uint8).numpy().tobytes()
-    return hashlib.sha256(raw).hexdigest()
+def _finite(value) -> bool:
+    return all(bool(torch.isfinite(tensor).all().item()) for tensor in _as_outputs(value))
+
+
+def _digest(value) -> str:
+    outputs = _as_outputs(value)
+    if len(outputs) == 1:
+        raw = outputs[0].detach().contiguous().cpu().view(torch.uint8).numpy().tobytes()
+        return hashlib.sha256(raw).hexdigest()
+    hasher = hashlib.sha256()
+    for tensor in outputs:
+        hasher.update(
+            tensor.detach().contiguous().cpu().view(torch.uint8).numpy().tobytes()
+        )
+    return hasher.hexdigest()
 
 
 def _max_abs(left, right) -> float:
-    return float((left.float() - right.float()).abs().max().item())
+    left_outputs = _as_outputs(left)
+    right_outputs = _as_outputs(right)
+    if len(left_outputs) != len(right_outputs):
+        return float("inf")
+    return max(
+        (
+            float((l.float() - r.float()).abs().max().item())
+            for l, r in zip(left_outputs, right_outputs)
+        ),
+        default=0.0,
+    )
 
 
 def _passes(
@@ -104,16 +128,35 @@ def _passes(
     scope: str,
 ) -> tuple[bool, float, float]:
     tolerance = tolerance_table[dtype]
-    diff = (candidate.float() - reference.float()).abs()
+    candidate_outputs = _as_outputs(candidate)
+    reference_outputs = _as_outputs(reference)
+    if len(candidate_outputs) != len(reference_outputs):
+        return False, float("inf"), float("inf")
     if scope == "matrix":
-        scale = float(reference.float().abs().max().item())
+        scale = max(
+            (float(item.float().abs().max().item()) for item in reference_outputs),
+            default=0.0,
+        )
         allowed = tolerance["atol"] + tolerance["rtol"] * scale
-        max_abs = float(diff.max().item())
+        max_abs = 0.0
+        for candidate_item, reference_item in zip(candidate_outputs, reference_outputs):
+            diff = (candidate_item.float() - reference_item.float()).abs()
+            max_abs = max(max_abs, float(diff.max().item()))
         return max_abs <= allowed, max_abs, max_abs / max(scale, 1e-12)
-    allowed = tolerance["atol"] + tolerance["rtol"] * reference.float().abs()
-    passed = bool((diff <= allowed).all().item())
-    max_abs = float(diff.max().item())
-    max_rel = float((diff / reference.float().abs().clamp_min(1e-12)).max().item())
+    passed = True
+    max_abs = 0.0
+    max_rel = 0.0
+    for candidate_item, reference_item in zip(candidate_outputs, reference_outputs):
+        diff = (candidate_item.float() - reference_item.float()).abs()
+        allowed = tolerance["atol"] + tolerance["rtol"] * reference_item.float().abs()
+        passed = passed and bool((diff <= allowed).all().item())
+        max_abs = max(max_abs, float(diff.max().item()))
+        max_rel = max(
+            max_rel,
+            float(
+                (diff / reference_item.float().abs().clamp_min(1e-12)).max().item()
+            ),
+        )
     return passed, max_abs, max_rel
 
 

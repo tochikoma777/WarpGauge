@@ -1,0 +1,9 @@
+{
+  "component": "kv_cache",
+  "shape_id": "kv_base",
+  "dtype": "fp32",
+  "seed": 0,
+  "distribution": "normal",
+  "protocol": "kv_cache_warm_v1",
+  "adapters": ["triton_kv_cache@1"]
+}

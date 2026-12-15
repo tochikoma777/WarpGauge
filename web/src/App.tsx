@@ -20,6 +20,9 @@ const COMPONENT_LABELS: Record<string, string> = {
   rope: "RoPE",
   fused_gemm: "Fused GEMM",
   sampling: "Sampling",
+  kv_cache: "KV Cache",
+  quantization: "Quantization",
+  moe: "MoE",
 };
 
 const includePrivate = "include_private=true";

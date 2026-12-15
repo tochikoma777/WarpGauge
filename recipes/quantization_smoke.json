@@ -1,0 +1,9 @@
+{
+  "component": "quantization",
+  "shape_id": "quant_base",
+  "dtype": "fp32",
+  "seed": 0,
+  "distribution": "normal",
+  "protocol": "quant_gemm_warm_v1",
+  "adapters": ["triton_quant_gemm@1"]
+}

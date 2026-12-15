@@ -13,6 +13,9 @@ from .triton_rmsnorm import triton_rmsnorm
 from .triton_rope import triton_rope
 from .triton_silu import triton_silu
 from .triton_fused_gemm import triton_fused_gemm
+from .triton_kv_cache import triton_kv_cache
+from .triton_moe import triton_moe
+from .triton_quant_gemm import triton_quant_gemm
 from .triton_sampling import triton_sampling
 from ..correctness import reference_attention
 
@@ -25,6 +28,9 @@ TRITON_RMSNORM_ADAPTER_VERSION = "triton_rmsnorm@1"
 TRITON_ROPE_ADAPTER_VERSION = "triton_rope@1"
 TRITON_FUSED_GEMM_ADAPTER_VERSION = "triton_fused_gemm@1"
 TRITON_SAMPLING_ADAPTER_VERSION = "triton_sampling@1"
+TRITON_KV_CACHE_ADAPTER_VERSION = "triton_kv_cache@1"
+TRITON_QUANT_GEMM_ADAPTER_VERSION = "triton_quant_gemm@1"
+TRITON_MOE_ADAPTER_VERSION = "triton_moe@1"
 
 
 def _repo_commit() -> str | None:
@@ -219,6 +225,63 @@ def triton_sampling_manifest() -> dict[str, Any]:
     )
 
 
+def triton_kv_cache_manifest() -> dict[str, Any]:
+    return manifest(
+        name="triton-kv-cache",
+        language="triton",
+        adapter_version=TRITON_KV_CACHE_ADAPTER_VERSION,
+        component="kv_cache",
+        shape_constraints={
+            "shape_id": [
+                "kv_min",
+                "kv_odd",
+                "kv_decode",
+                "kv_base",
+                "kv_large",
+            ]
+        },
+        alignment_constraints={},
+    )
+
+
+def triton_quant_gemm_manifest() -> dict[str, Any]:
+    return manifest(
+        name="triton-quant-gemm",
+        language="triton",
+        adapter_version=TRITON_QUANT_GEMM_ADAPTER_VERSION,
+        component="quantization",
+        shape_constraints={
+            "shape_id": [
+                "quant_min",
+                "quant_odd",
+                "quant_base",
+                "quant_wide",
+                "quant_large",
+            ]
+        },
+        alignment_constraints={},
+    )
+
+
+def triton_moe_manifest() -> dict[str, Any]:
+    return manifest(
+        name="triton-moe",
+        language="triton",
+        adapter_version=TRITON_MOE_ADAPTER_VERSION,
+        component="moe",
+        shape_constraints={
+            "shape_id": [
+                "moe_min",
+                "moe_odd",
+                "moe_base",
+                "moe_wide",
+                "moe_large",
+            ]
+        },
+        alignment_constraints={},
+    )
+
+
 def sdpa_invoke(q, k, v, *, causal: bool, scale: float | None = None):
     return reference_attention(q, k, v, causal=causal, scale=scale)
 
@@ -255,6 +318,20 @@ def triton_sampling_invoke(logits, *, temperature=1.0, top_k=0, top_p=1.0):
     return triton_sampling(
         logits, temperature=temperature, top_k=top_k, top_p=top_p
     )
+
+
+def triton_kv_cache_invoke(cache_k, cache_v, k_new, v_new, *, offset=0):
+    return triton_kv_cache(
+        cache_k, cache_v, k_new, v_new, offset=offset
+    )
+
+
+def triton_quant_gemm_invoke(a, b):
+    return triton_quant_gemm(a, b)
+
+
+def triton_moe_invoke(x, router_weight, expert_weights, *, k=1):
+    return triton_moe(x, router_weight, expert_weights, k=k)
 
 
 ADAPTERS: list[dict[str, Any]] = [
@@ -302,6 +379,21 @@ ADAPTERS: list[dict[str, Any]] = [
         "manifest": triton_sampling_manifest(),
         "invoke": triton_sampling_invoke,
         "adapter_version": TRITON_SAMPLING_ADAPTER_VERSION,
+    },
+    {
+        "manifest": triton_kv_cache_manifest(),
+        "invoke": triton_kv_cache_invoke,
+        "adapter_version": TRITON_KV_CACHE_ADAPTER_VERSION,
+    },
+    {
+        "manifest": triton_quant_gemm_manifest(),
+        "invoke": triton_quant_gemm_invoke,
+        "adapter_version": TRITON_QUANT_GEMM_ADAPTER_VERSION,
+    },
+    {
+        "manifest": triton_moe_manifest(),
+        "invoke": triton_moe_invoke,
+        "adapter_version": TRITON_MOE_ADAPTER_VERSION,
     },
 ]
 

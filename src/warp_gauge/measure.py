@@ -72,6 +72,18 @@ def sampling_warm_v1() -> dict[str, Any]:
     return _protocol("sampling_warm_v1")
 
 
+def kv_cache_warm_v1() -> dict[str, Any]:
+    return _protocol("kv_cache_warm_v1")
+
+
+def quant_gemm_warm_v1() -> dict[str, Any]:
+    return _protocol("quant_gemm_warm_v1")
+
+
+def moe_warm_v1() -> dict[str, Any]:
+    return _protocol("moe_warm_v1")
+
+
 def protocol_for(component: str) -> dict[str, Any]:
     return _protocol(get_component(component).protocol_version)
 

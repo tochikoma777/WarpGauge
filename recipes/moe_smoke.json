@@ -1,0 +1,9 @@
+{
+  "component": "moe",
+  "shape_id": "moe_base",
+  "dtype": "fp32",
+  "seed": 0,
+  "distribution": "normal",
+  "protocol": "moe_warm_v1",
+  "adapters": ["triton_moe@1"]
+}

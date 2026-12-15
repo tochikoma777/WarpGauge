@@ -307,6 +307,13 @@ _BUILD_VERIFIERS = {
         "fused_gemm",
     ),
     "triton_sampling@1": ("triton_sampling.py", "triton_sampling", "sampling"),
+    "triton_kv_cache@1": ("triton_kv_cache.py", "triton_kv_cache", "kv_cache"),
+    "triton_quant_gemm@1": (
+        "triton_quant_gemm.py",
+        "triton_quant_gemm",
+        "quantization",
+    ),
+    "triton_moe@1": ("triton_moe.py", "triton_moe", "moe"),
 }
 
 
@@ -367,15 +374,47 @@ def _verify_snapshot(snapshot: bytes, adapter_version: str | None) -> tuple[bool
                     logits, temperature=1.0, top_k=4, top_p=0.9
                 )
                 expected = (2, 64)
+            elif kind == "kv_cache":
+                cache_k = torch.randn(
+                    1, 1, 4, 64, device="cuda", dtype=torch.float16
+                )
+                cache_v = torch.randn(
+                    1, 1, 4, 64, device="cuda", dtype=torch.float16
+                )
+                k_new = torch.randn(
+                    1, 1, 1, 64, device="cuda", dtype=torch.float16
+                )
+                v_new = torch.randn(
+                    1, 1, 1, 64, device="cuda", dtype=torch.float16
+                )
+                out = function(
+                    cache_k, cache_v, k_new, v_new, offset=0
+                )
+                expected = cache_k.shape
+            elif kind == "quantization":
+                a = torch.randn(32, 32, device="cuda", dtype=torch.float16)
+                b = torch.randn(32, 32, device="cuda", dtype=torch.float16)
+                out = function(a, b)
+                expected = (32, 32)
+            elif kind == "moe":
+                x = torch.randn(2, 16, device="cuda", dtype=torch.float16)
+                router = torch.randn(16, 4, device="cuda", dtype=torch.float16)
+                experts = torch.randn(
+                    4, 16, 16, device="cuda", dtype=torch.float16
+                )
+                out = function(x, router, experts, k=2)
+                expected = (2, 16)
             else:
                 a = torch.randn(32, 32, device="cuda", dtype=torch.float16)
                 b = torch.randn(32, 32, device="cuda", dtype=torch.float16)
                 out = function(a, b)
                 expected = (32, 32)
             torch.cuda.synchronize()
-            if out.shape != expected:
-                return False, f"unexpected output shape: {tuple(out.shape)}"
-            if not bool(torch.isfinite(out).all()):
+            outputs = out if isinstance(out, tuple) else (out,)
+            if any(item.shape != expected for item in outputs):
+                shapes = [tuple(item.shape) for item in outputs]
+                return False, f"unexpected output shape: {shapes}"
+            if not all(bool(torch.isfinite(item).all()) for item in outputs):
                 return False, "built kernel produced non-finite output"
         except Exception as exc:  # noqa: BLE001 - the message is the build evidence
             return False, f"{type(exc).__name__}: {exc}"
