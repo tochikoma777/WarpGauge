@@ -13,6 +13,7 @@ from .triton_rmsnorm import triton_rmsnorm
 from .triton_rope import triton_rope
 from .triton_silu import triton_silu
 from .triton_fused_gemm import triton_fused_gemm
+from .triton_sampling import triton_sampling
 from ..correctness import reference_attention
 
 TRITON_ADAPTER_VERSION = "triton_attention_fwd@1"
@@ -23,6 +24,7 @@ TRITON_SILU_ADAPTER_VERSION = "triton_silu@1"
 TRITON_RMSNORM_ADAPTER_VERSION = "triton_rmsnorm@1"
 TRITON_ROPE_ADAPTER_VERSION = "triton_rope@1"
 TRITON_FUSED_GEMM_ADAPTER_VERSION = "triton_fused_gemm@1"
+TRITON_SAMPLING_ADAPTER_VERSION = "triton_sampling@1"
 
 
 def _repo_commit() -> str | None:
@@ -198,6 +200,25 @@ def triton_fused_gemm_manifest() -> dict[str, Any]:
     )
 
 
+def triton_sampling_manifest() -> dict[str, Any]:
+    return manifest(
+        name="triton-sampling",
+        language="triton",
+        adapter_version=TRITON_SAMPLING_ADAPTER_VERSION,
+        component="sampling",
+        shape_constraints={
+            "shape_id": [
+                "sample_greedy",
+                "sample_topk",
+                "sample_topp",
+                "sample_mixed",
+                "sample_large",
+            ]
+        },
+        alignment_constraints={},
+    )
+
+
 def sdpa_invoke(q, k, v, *, causal: bool, scale: float | None = None):
     return reference_attention(q, k, v, causal=causal, scale=scale)
 
@@ -228,6 +249,12 @@ def triton_rope_invoke(x):
 
 def triton_fused_gemm_invoke(a, b, bias):
     return triton_fused_gemm(a, b, bias)
+
+
+def triton_sampling_invoke(logits, *, temperature=1.0, top_k=0, top_p=1.0):
+    return triton_sampling(
+        logits, temperature=temperature, top_k=top_k, top_p=top_p
+    )
 
 
 ADAPTERS: list[dict[str, Any]] = [
@@ -270,6 +297,11 @@ ADAPTERS: list[dict[str, Any]] = [
         "manifest": triton_fused_gemm_manifest(),
         "invoke": triton_fused_gemm_invoke,
         "adapter_version": TRITON_FUSED_GEMM_ADAPTER_VERSION,
+    },
+    {
+        "manifest": triton_sampling_manifest(),
+        "invoke": triton_sampling_invoke,
+        "adapter_version": TRITON_SAMPLING_ADAPTER_VERSION,
     },
 ]
 

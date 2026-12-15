@@ -306,6 +306,7 @@ _BUILD_VERIFIERS = {
         "triton_fused_gemm",
         "fused_gemm",
     ),
+    "triton_sampling@1": ("triton_sampling.py", "triton_sampling", "sampling"),
 }
 
 
@@ -360,6 +361,12 @@ def _verify_snapshot(snapshot: bytes, adapter_version: str | None) -> tuple[bool
                 bias = torch.randn(32, device="cuda", dtype=torch.float16)
                 out = function(a, b, bias)
                 expected = (32, 32)
+            elif kind == "sampling":
+                logits = torch.randn(2, 64, device="cuda", dtype=torch.float16)
+                out = function(
+                    logits, temperature=1.0, top_k=4, top_p=0.9
+                )
+                expected = (2, 64)
             else:
                 a = torch.randn(32, 32, device="cuda", dtype=torch.float16)
                 b = torch.randn(32, 32, device="cuda", dtype=torch.float16)

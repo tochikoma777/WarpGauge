@@ -68,6 +68,10 @@ def fused_gemm_warm_v1() -> dict[str, Any]:
     return _protocol("fused_gemm_warm_v1")
 
 
+def sampling_warm_v1() -> dict[str, Any]:
+    return _protocol("sampling_warm_v1")
+
+
 def protocol_for(component: str) -> dict[str, Any]:
     return _protocol(get_component(component).protocol_version)
 
