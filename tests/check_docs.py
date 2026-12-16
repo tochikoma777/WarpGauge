@@ -86,8 +86,65 @@ HEADER_MARKERS = [
 ]
 
 
+TASK_CARD_SECTIONS = (
+    "## 0.",
+    "## 1.",
+    "## 2.",
+    "## 3.",
+    "## 4.",
+    "## 5.",
+    "## 6.",
+    "## 7.",
+)
+
+
+def _normalize_slug(value: str) -> str:
+    return re.sub(r"[\s\-_：:（）()+/，,。.、]+", "", value).lower()
+
+
+def check_task_card(root: Path = ROOT) -> list[str]:
+    """校验 docs/状态.md 指向的当前任务卡确实刷新且与文件名一致。"""
+    failures: list[str] = []
+    state_path = root / "docs" / "状态.md"
+    if not state_path.is_file():
+        return ["缺失状态文档，无法校验当前阶段任务卡"]
+    state_text = state_path.read_text(encoding="utf-8", errors="replace")
+    match = re.search(r"^\|\s*当前阶段任务卡\s*\|\s*`([^`]+)`", state_text, re.M)
+    if not match:
+        return ["状态.md 缺少「当前阶段任务卡」路径"]
+    rel = match.group(1)
+    card_path = root / rel
+    if not card_path.is_file():
+        return [f"当前阶段任务卡不存在: {rel}"]
+    card_text = card_path.read_text(encoding="utf-8", errors="replace")
+    title = re.search(r"^#\s+阶段\s+(\d+)\s+任务卡[：:]\s*(.+?)\s*$", card_text, re.M)
+    if not title:
+        failures.append(f"当前阶段任务卡标题格式错误: {rel}")
+        return failures
+    stage, title_text = title.group(1), title.group(2)
+    file_match = re.search(r"任务卡-阶段(\d+)-(.+)\.md$", card_path.name)
+    if not file_match:
+        failures.append(f"当前阶段任务卡文件名格式错误: {card_path.name}")
+    else:
+        if file_match.group(1) != stage:
+            failures.append(
+                f"当前阶段任务卡阶段号不一致: {card_path.name} 标题阶段 {stage}"
+            )
+        slug = _normalize_slug(file_match.group(2))
+        if slug not in _normalize_slug(title_text):
+            failures.append(
+                f"当前阶段任务卡标题与文件名不一致: {rel} -> {title_text!r}"
+            )
+    for marker in TASK_CARD_SECTIONS:
+        if marker not in card_text:
+            failures.append(f"当前阶段任务卡缺少章节 {marker}: {rel}")
+    return failures
+
+
 def main() -> int:
     failures = []
+
+    failures.extend(check_task_card())
 
     for rel in REQUIRED_PATHS:
         if not (ROOT / rel).exists():
@@ -127,7 +184,8 @@ def main() -> int:
     print(
         f"启动包文档校验：通过\n"
         f"  路径 {checked_paths} 项齐全\n"
-        f"  文档头八要素 {len(HEADER_DOCS)} 份齐全"
+        f"  文档头八要素 {len(HEADER_DOCS)} 份齐全\n"
+        f"  当前阶段任务卡与状态一致"
     )
     if not local_inputs_checked:
         print("  CI 模式：已跳过未入库的负责人输入件")
