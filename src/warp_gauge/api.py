@@ -248,6 +248,95 @@ def create_app(data_dir: Path | str) -> FastAPI:
             raise HTTPException(status_code=404, detail="diagnosis not found")
         return entry
 
+    @app.get("/coverage")
+    def coverage(include_private: bool = Query(False)) -> dict[str, Any]:
+        records = [
+            record
+            for record in store.all()
+            if _visible(record, include_private)
+            and record.get("run_class") == "timing"
+        ]
+        components: list[dict[str, Any]] = []
+        for name in sorted(COMPONENTS):
+            component_records = [
+                record
+                for record in records
+                if record.get("extensions", {}).get("component", "attention")
+                == name
+            ]
+            impls: dict[str, dict[str, Any]] = {}
+            for record in component_records:
+                impl_id = record["impl_id"]
+                entry = impls.setdefault(
+                    impl_id,
+                    {
+                        "impl_id": impl_id,
+                        "adapter_version": record.get("adapter_version"),
+                        "visibility": _visibility(record),
+                        "succeeded": 0,
+                        "failed": 0,
+                        "dtypes": set(),
+                        "shapes": set(),
+                    },
+                )
+                entry["adapter_version"] = record.get("adapter_version") or entry[
+                    "adapter_version"
+                ]
+                if _visibility(record) in {"private", "closed"}:
+                    entry["visibility"] = _visibility(record)
+                if record.get("status") == "succeeded":
+                    entry["succeeded"] += 1
+                else:
+                    entry["failed"] += 1
+                dtype = record.get("extensions", {}).get("dtype")
+                if isinstance(dtype, str):
+                    entry["dtypes"].add(dtype)
+                shape = record.get("extensions", {}).get("shape_id")
+                if isinstance(shape, str):
+                    entry["shapes"].add(shape)
+            impl_items = []
+            for impl_id in sorted(impls):
+                entry = impls[impl_id]
+                succeeded = entry["succeeded"]
+                failed = entry["failed"]
+                impl_items.append(
+                    {
+                        "impl_id": impl_id,
+                        "adapter_version": entry["adapter_version"],
+                        "visibility": entry["visibility"],
+                        "succeeded": succeeded,
+                        "failed": failed,
+                        "status": (
+                            "covered"
+                            if succeeded > 0
+                            else "failed_only"
+                            if failed > 0
+                            else "not_run"
+                        ),
+                        "dtypes": sorted(entry["dtypes"]),
+                        "shapes": sorted(entry["shapes"]),
+                    }
+                )
+            succeeded_total = sum(item["succeeded"] for item in impl_items)
+            failed_total = sum(item["failed"] for item in impl_items)
+            components.append(
+                {
+                    "component": name,
+                    "covered": succeeded_total > 0,
+                    "impl_count": len(impl_items),
+                    "run_count": succeeded_total + failed_total,
+                    "succeeded": succeeded_total,
+                    "failed": failed_total,
+                    "impls": impl_items,
+                }
+            )
+        return {
+            "component_count": len(components),
+            "covered_count": sum(1 for item in components if item["covered"]),
+            "impl_count": sum(item["impl_count"] for item in components),
+            "components": components,
+        }
+
     @app.get("/candidates")
     def list_candidates(include_private: bool = Query(False)) -> dict[str, Any]:
         items = [

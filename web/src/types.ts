@@ -267,3 +267,31 @@ export type Environment = {
   triton: string | null;
   sm: string | null;
 };
+
+export type CoverageImpl = {
+  impl_id: string;
+  adapter_version: string | null;
+  visibility: Visibility;
+  succeeded: number;
+  failed: number;
+  status: "covered" | "failed_only" | "not_run";
+  dtypes: string[];
+  shapes: string[];
+};
+
+export type CoverageComponent = {
+  component: string;
+  covered: boolean;
+  impl_count: number;
+  run_count: number;
+  succeeded: number;
+  failed: number;
+  impls: CoverageImpl[];
+};
+
+export type CoverageData = {
+  component_count: number;
+  covered_count: number;
+  impl_count: number;
+  components: CoverageComponent[];
+};

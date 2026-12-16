@@ -690,6 +690,7 @@ export function RooflineChart({ chart }: { chart: ChartSpec<RooflineData> }) {
       </svg>
       <p className="note">
         未获得峰值带宽或 bytes/flops 时只显示 not_available + reason，不编造 SOL。
+        补齐条件：EnvironmentFingerprint.peak_bandwidth（含来源）与按组件版本化 bytes/flops 公式进入 config_hash。
       </p>
     </ChartCard>
   );
