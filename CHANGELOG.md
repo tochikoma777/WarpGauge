@@ -1,10 +1,34 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.12 · **对应 tag**：`v0.7.0` · **生成日期**：2026-12-15
+> **当前版本**：v0.13 · **对应 tag**：`v0.8.0` · **生成日期**：2026-12-15
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
+
+## [0.8.0] - 2026-12-15
+
+阶段 8 L8 Nsight 自动接入 + L10 采样 v2 + 项目收尾准备。代码/测试提交 `405b273` / `71dd1d4`；验收报告 `docs/记录/验收报告/阶段8-—-2026-12-15.md`；tag `v0.8.0` 由 `/end` 打在代码/测试提交。
+
+### Added
+
+- L8：`warp-gauge diagnose --tool nsys|ncu` 自动调用 PATH 或 `~/.local/bin` 下的 Nsight CLI，按父记录 recipe 重建输入并采集；`nsys` 解析 `cuda_gpu_kern_sum`（`kernel_time_share` / `launch_overhead_ms_per_iteration`），`ncu` 解析 `--csv` 指标（`duration_ms`、Compute/Memory throughput、Achieved Occupancy、寄存器/共享内存等）；新增 `sm_throughput` / `memory_throughput` / `achieved_occupancy` 规则；工具缺失 / 权限不足（`ERR_NVGPUCTRPERM`）/ 超时 / 解析失败落 `not_available + reason` 并保留失败 RunRecord。
+- L10：新增 `sampling_v2` 组件：`sampling_v2.py`（独立 5 shape `sample_v2_min` / `sample_v2_odd` / `sample_v2_topk` / `sample_v2_topp` / `sample_v2_mixed`，seed 确定性 uniforms 输入进入 input trace，`reference_sampling_v2_torch@1` 做 fp32 softmax/filter + 逆 CDF one-hot）与 `adapters/triton_sampling_v2.py`（`triton_sampling_v2@1`、`sampling_v2_warm_v1`）；`manifest` component 枚举新增 `sampling_v2`；`_BUILD_VERIFIERS` 登记；新增 `recipes/sampling_v2_smoke.json`；前端组件标签新增 Sampling v2；测试新增 `tests/test_sampling_v2.py` 与 API / DOM 断言；sampling v1 不回归。
+- 诊断 / 前端：DiagnosticReport 指标区展示 Nsight 标量指标；API `/diagnosis` 兼容 nsys/ncu 指标与规则过滤。
+- 遗留：通信 / 多卡登记 L11 继续遗留（不申请云端多卡、不伪造多卡结果）；L1 FlashAttention 完成限时可行性验证并保留证据；L4 继续遗留，L2 / L3 / L5 / L6 / L9 保持关闭。
+
+### Data
+
+- L8 真实运行（2026-12-15，RTX 5060 Laptop 8GB）：`nsys 2026.6.1` 默认 100/25 → `run_id=01a27a27-defd-7228-9b4b-fa578a0d6832`、`diag_id=d09a2029…`，`kernel_count=100`、`kernel_ms_total=5.294554`、`kernel_ms_median=0.052765`、`kernel_time_share=0.817034`、`launch_overhead_ms_per_iteration=0.011857`，两规则 `matched`；`ncu 2025.3.1` → `run_id=01a27a28-188d-7bb0-bfd5-ffcdb85c693d`、`diag_id=b89a6927…`，`_attention_fwd` `duration_ms=0.122624`、Compute 14.55%、Memory 25.24%、Occupancy 8.33%，三条 Nsight 规则 `matched`。
+- L10 真实运行：`sampling_v2` 全矩阵 × 三档 dtype × 六分布门禁 `passed`；`recipes/sampling_v2_smoke.json`（fp32 `sample_v2_mixed`，500 样本 / 5 轮）`run_id=01a27a27-134e-7154-abf5-219bcd89d9ae`、`record_hash=c17298f3…`、中位 `0.049888 ms`、p95 `0.072330 ms`；sampling v1 复跑 `run_id=01a27a27-219c-7017-850f-c7edd5ac04f8`、中位 `0.026736 ms` 不回归。
+- L1 可行性证据：PyPI `flash-attn` 最新 `2.8.3.post2` 仅有 sdist、0 个 wheel；`pip download --only-binary=:all: --no-deps flash-attn` 返回 `No matching distribution found`；系统 `nvcc 12.4.99` 最高 `compute_90` 不支持 sm_120；源码编译需隔离 CUDA 12.8 工具链且涉及执行外部构建脚本（需负责人裁决），L1 继续遗留。
+- 测试：pytest 151 / vitest 16；覆盖率 pytest 74%（3966 statements / 1041 missed）/ vitest 66.46% statements；`npm --prefix web run build` 通过。
+
+### Notes
+
+- 诊断 / 剖析数字只进诊断区，不进入 timing 验收对比表；不跨组件合并排名；`sampling_v2` 仍是单会话协议冒烟。
+- L1：阶段 8 完成限时可行性验证；负责人决定尝试源码构建后，隔离 CUDA 12.8.93 工具链可编译 sm_120 hello 与单条 forward `.cu`，但全量 73 单元（含 backward）4 并发 590s 超时未产出 wheel，按约定停下。负责人 2026-12-15 采纳建议：阶段 8 `/end` 后新阶段做本地 CUDA 算子接入与评测（源码 + 二进制），FlashAttention 作为验证目标；L1 保持遗留。
+- 未执行：L7 结项审查（负责人认可推迟至新阶段收尾后、宣布项目完成前执行）；未宣布项目完成。
 
 ## [0.7.0] - 2026-12-15
 
