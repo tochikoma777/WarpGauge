@@ -1,10 +1,46 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.13 · **对应 tag**：`v0.8.0` · **生成日期**：2026-12-15
+> **当前版本**：v0.16 · **对应 tag**：`v0.9.0` · **生成日期**：2026-12-16
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
+
+## [0.9.0] - 2026-12-16
+
+阶段 9 本地 CUDA 算子接入与评测（源码 + 二进制）+ UI 门面强化。代码/测试提交 `f30b9a7` / `db0cf2e`（feat）、`9a8954c` / `633f0c2`（test）；阶段 9 验收报告 `docs/记录/验收报告/阶段9-—-2026-12-16.md`；tag `v0.9.0` 指向代码/测试提交 `633f0c2`，收尾文档提交在 tag 之后。
+
+### Added
+
+- `src/warp_gauge/local_cuda.py`：本地 CUDA 算子接入。
+  - 源码模式：`extensions.local_cuda`（`mode=source`、`component/call_style∈attention/gemm/activation`、`entry_function`、`source_dir`、`source_files`/目录扫描、`include_dirs`、`license_text_ref`、`binding_mode=generated|module`、`module_name`、`compile_defines`、`nvcc_flags` 固定白名单、`target_arch` 默认 `sm_120`、`timeout_seconds`、`cuda_home`）；隔离 CUDA >=12.8 工具链（`WARP_GAUGE_CUDA_HOME` / `CUDA_HOME` 等，要求支持 `compute_120`）；拒绝绝对路径 / `..` / symlink 逃逸 / 超限；固定 nvcc 编译/链接调用，不执行外部 `setup.py` / shell 脚本；生成 `source.tar.gz`、`kernel.so`、`build.log`、`build_report.json`、`prebuild_manifest.json`、`manifest.json`；记录 `source_tree_hash`、源码/包含目录文件 hash、工具链版本、`compile_args`、`artifact_hash`、`builder_digest`；失败保留原因/日志/记录且不写最终 manifest。
+  - 二进制模式：`mode=binary` + `binary_path` `.so` + 可选 `binary_sha256` / `module_name`；校验文件 hash、ELF 64-bit x86_64、`PyInit_*` 符号、加载与冒烟输出；内容寻址复制到 `builds/<id>/kernel.so`；标注 `reproducibility=binary_only_weaker`。
+  - 候选默认 `visibility=private`；`local_cuda@1` 适配器接入既有门禁 / 协议 / RunRecord / API / 前端；`binary` 预构建 manifest 仅允许 `extensions.prebuild=true` 时 `build_artifact_id=null`（契约测试覆盖）。
+- 示例与 recipe：`examples/local_cuda/silu.cu` + `silu_candidate.json`、`gemm.cu` + `gemm_candidate.json`、`prepare_flash_attention_forward.py`（固定 sdist sha256 + forward-only 受控 patch）、`flash_attention_forward_candidate.json`；`recipes/attention_bf16_smoke.json`、`recipes/local_cuda_gemm_smoke.json`。
+- 测试：`tests/test_local_cuda.py`（规范/路径安全/symlink、源码快照与包含目录 hash、源码/二进制构建成功与失败日志、hash/ELF/PyInit 校验、调用约定适配、默认 private 与 API 可见性、二进制预构建 manifest）；`tests/test_api.py` 新增 `/coverage` 只读可见性测试；总计 pytest 187 项，前端 vitest 18 项。
+
+### Data
+
+- SiLU 本地 CUDA 源码构建（隔离 CUDA 12.8.93、`sm_120`）：候选 `4fcd5e3b…` → `approved` → 构建 `1d2cf9f8…`（`artifact_hash=b5489f29…`、`builder_digest=sha256:e70a2149…`、`source_tree_hash=fae38ed5…`）→ activation 全矩阵门禁 passed → `run_id=01a27f24-5b08-733c-801e-2252152a2b4a`、500 样本 / 5 轮、中位 `0.011664 ms`、p95 `0.051541 ms`。
+- 同一 `.so` 本地 CUDA 二进制注册：候选 `8a278b8e…` → 构建 `216ee949…`（`build_mode=binary`、`reproducibility=binary_only_weaker`）→ 门禁 passed → `run_id=01a27f24-7805-753a-b552-9d737cd51f83`、中位 `0.037488 ms`、p95 `0.063787 ms`。
+- GEMM 本地 CUDA 示例 (fp32, `gemm_odd`)：构建 `168599b0…`（`artifact_hash=59262c0d…`）→ 门禁 passed → `run_id=01a27f25-26a0-7d8d-a223-6b48ad4d89c5`、中位 `0.011136 ms`、p95 `0.052970 ms`。
+- FlashAttention 固定 commit `49774b31c8d1172a5b28f72e9aed0f322bf4ccba` / sdist sha256 `d0f9f0b0…` / BSD-3-Clause：forward-only head_dim<=64 受控构建 `5ecff6d6…`（`artifact_hash=1de82556…`、`builder_digest=sha256:8611dd71…`、`source_tree_hash=fc44dd3e…`、`binding_mode=module`、`module_name=flash_attn_2_cuda`）→ 候选 `dab4a335…` 人工 `approved` → bf16 门禁 5 shape × 6 分布 passed → `run_id=01a27f22-6ed8-7d32-b2dc-18974fbb75cc`、`record_hash=c667331c…`、500 样本 / 5 轮、中位 `0.019952 ms`、p95 `0.056371 ms`。fp16 两次受控构建（带 / 不带 `--use_fast_math`）均在 `mha_base / large_magnitude` 门禁失败（`max_abs_diff=0.0078125`、`max_rel_diff=6.7232`），未放宽阈值；最终 manifest 仅声明 `bf16`。
+- 测试：pytest 187 passed；pytest 覆盖率 72%（4740 statements / 1335 missed）；vitest 18 passed；前端覆盖率 72.55% statements / 63.74% branches / 71.15% functions / 72.55% lines；`npm --prefix web run build` 通过；`check_docs.py` 通过（33 路径 / 16 文档头）；零云端支出。
+
+### Added（UI 门面补充，负责人 2026-12-16 指令）
+
+- 前端设计系统与信息架构升级：`web/src/styles.css` 重写为深浅色主题变量 + 响应式 + 卡片/状态/焦点/减少动效设计；`App.tsx` 增加品牌 Hero、KPI 统计卡、分区导航、主题切换、公开报告导出入口、候选声称值 `unreproduced`、本地 CUDA 构建元数据与诊断规则引导。
+- 组件覆盖地图：`src/warp_gauge/api.py` 新增只读 `/coverage`（按组件返回覆盖 / 仅失败 / 未运行、实现数、成功/失败记录、可见性过滤）；`web/src/CoverageMap.tsx` 渲染可点击覆盖地图并联动组件切换。
+- 诊断规则引导：`web/src/guidance.ts` 为 `kernel_time_share` / `launch_overhead` / `sm_throughput` / `memory_throughput` / `achieved_occupancy` 提供建议观察计数器、排查下一步与复测图；命中规则卡内联展示。
+- 公开 HTML 可引用报告：`web/src/report.ts` 从公开 API（`include_private=false`）生成报告，含摘要、覆盖地图、图表元数据 / 失败点 / chart_id、诊断规则、候选 / 构建、运行记录与 run_id / record_hash；公开导出过滤 private / closed；`web/src/report.test.ts` 覆盖。
+- roofline 空态说明补齐条件；`docs/决策台账.md` 新增 D18，`docs/状态.md` §8 新增 L12–L19 记录继续遗留；测试 pytest 187 / vitest 18。
+- 测试：`web/src/App.test.tsx` 新增覆盖地图切换 / 规则引导 / 本地 CUDA 元数据 / 报告与主题入口断言；`tests/test_api.py` 新增 `/coverage` 可见性测试。
+
+### Notes
+
+- FlashAttention 仅 forward-only / head_dim<=64 / bf16 受控范围通过并关闭 L1；backward / dropout / alibi / softcap / local / 其他 head dim 被裁剪，完整工程构建属后续增强；fp16 失败证据保留，不以跳过或放宽冒充通过。
+- 本地 CUDA 候选默认 `private`，不进入公开检索 / 公开导出；预编译二进制可复现性弱于源码构建，记录明确标注。
+- L4 / L11 接受不关闭；L2 / L3 / L5 / L6 / L8 / L9 / L10 保持关闭；L7 结项审查待阶段 9 `/end` 后、宣布项目完成前按 `docs/执行手册.md` §10 执行；未宣布项目完成。
 
 ## [0.8.0] - 2026-12-15
 
