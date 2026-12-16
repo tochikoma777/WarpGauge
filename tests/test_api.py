@@ -294,6 +294,80 @@ def test_diagnosis_is_filtered_by_visibility_and_filters(tmp_path):
     assert missing["count"] == 0
 
 
+def test_diagnosis_api_exposes_nsight_metrics_and_rules(tmp_path):
+    parent = make_record(visibility="public")
+    RecordStore(tmp_path).append(parent)
+    diagnostic = new_record(
+        impl_id=parent["impl_id"],
+        run_class="profiling",
+        protocol_id="b" * 64,
+        shape_matrix_id="c" * 64,
+        input_trace_hash="d" * 64,
+        env_fingerprint_id="e" * 64,
+        code_version="git:test",
+        config_hash="f" * 64,
+        seed=0,
+        adapter_version="adapter@1",
+        status="succeeded",
+        raw_artifacts=[
+            {
+                "artifact_id": "1" * 64,
+                "relative_path": "runs/diag/profile.json",
+                "size_bytes": 1,
+                "media_type": "application/json",
+            }
+        ],
+        samples=[{"iteration": 0, "duration_ms": 0.12}],
+        error_summary=None,
+        lineage={
+            "source_commit": None,
+            "build_artifact_id": None,
+            "reference_id": "2" * 64,
+            "correctness_report_id": "3" * 64,
+            "parent_record_hashes": [parent["record_hash"]],
+        },
+        extensions={
+            "visibility": "public",
+            "component": "attention",
+            "dtype": "fp32",
+            "tool": "ncu",
+            "parent_run_id": parent["run_id"],
+        },
+    )
+    RecordStore(tmp_path).append(diagnostic)
+    report = build_report(
+        run_id=diagnostic["run_id"],
+        tool="ncu",
+        version="ncu ver",
+        window_filter={"kind": "profiled_launch", "launch_count": 1},
+        metrics={
+            "kernel_name": "_attention_fwd",
+            "duration_ms": 0.12,
+            "compute_sm_throughput_pct": 14.5,
+            "memory_throughput_pct": 25.0,
+            "achieved_occupancy_pct": 8.3,
+        },
+        status="available",
+        reason=None,
+    )
+    DiagnosticStore(tmp_path).append(report)
+    client = TestClient(create_app(tmp_path))
+    entries = client.get(
+        "/diagnosis", params={"rule_id": "sm_throughput", "include_private": "true"}
+    ).json()
+    assert entries["count"] == 1
+    entry = entries["diagnoses"][0]
+    assert entry["tool"] == "ncu"
+    assert entry["run_class"] == "profiling"
+    assert entry["metrics"]["duration_ms"] == 0.12
+    assert entry["metrics"]["compute_sm_throughput_pct"] == 14.5
+    assert {hit["rule_id"] for hit in entry["rule_hits"]} >= {
+        "sm_throughput",
+        "memory_throughput",
+        "achieved_occupancy",
+    }
+
+
 def test_failed_diagnostic_run_is_retained(tmp_path):
     failed = new_record(
         impl_id="a" * 64,

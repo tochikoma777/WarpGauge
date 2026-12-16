@@ -477,6 +477,103 @@ describe("App", () => {
     act(() => root.unmount());
   });
 
+  it("renders Nsight Compute diagnosis metrics and rule hits", async () => {
+    const ncuDiagnosis: Diagnosis = {
+      ...diagnosis,
+      diag_id: "7".repeat(64),
+      run_id: "diag-ncu",
+      tool: "ncu",
+      version: "NVIDIA (R) Nsight Compute Command Line Profiler",
+      window_filter: { kind: "profiled_launch", launch_count: 1, set: "basic" },
+      metrics: {
+        kernel_name: "_attention_fwd",
+        duration_ms: 0.121984,
+        compute_sm_throughput_pct: 14.6,
+        memory_throughput_pct: 25.33,
+        achieved_occupancy_pct: 8.33,
+      },
+      rule_hits: [
+        {
+          rule_id: "sm_throughput",
+          rule_version: "1",
+          status: "matched",
+          evidence_refs: ["metrics.compute_sm_throughput_pct"],
+          message: "Compute (SM) throughput 14.60% below threshold 60%",
+        },
+      ],
+      attribution: {
+        summary: "kernel _attention_fwd duration 0.1220 ms; matched: sm_throughput",
+      },
+      run_class: "profiling",
+    };
+    stubFetch({
+      "/runs": {
+        runs: [
+          {
+            run_id: "run-1",
+            record_hash: "d".repeat(64),
+            impl_id: "c".repeat(64),
+            adapter_version: "sdpa@1",
+            run_class: "timing",
+            status: "succeeded",
+            started_at: "2026-12-11T10:00:00.000Z",
+            dtype: "fp32",
+            shape_id: "mha_base",
+            component: "attention",
+            visibility: "public",
+          },
+        ],
+      },
+      "/views": { views: [] },
+      "/charts": { charts: [pareto] },
+      "/diagnosis": { diagnoses: [ncuDiagnosis] },
+      "/candidates": { candidates: [] },
+      "/builds": { builds: [] },
+      "/environment": { gpu: "RTX 5060", driver: "1", pytorch: "2", triton: "3", sm: "12.0" },
+    });
+
+    const { container, root } = await renderApp();
+    expect(container.textContent).toContain("ncu");
+    expect(container.textContent).toContain("sm_throughput@1");
+    expect(
+      container.querySelector('[data-testid="diagnosis-metrics"]')?.textContent,
+    ).toContain("duration_ms=0.121984");
+    expect(
+      container.querySelector('[data-testid="diagnosis-attribution"]')?.textContent,
+    ).toContain("_attention_fwd");
+    act(() => root.unmount());
+  });
+
+  it("shows the Sampling v2 component label", async () => {
+    stubFetch({
+      "/runs": {
+        runs: [
+          {
+            run_id: "run-sampling-v2",
+            record_hash: "d".repeat(64),
+            impl_id: "c".repeat(64),
+            adapter_version: "triton_sampling_v2@1",
+            run_class: "timing",
+            status: "succeeded",
+            started_at: "2026-12-15T10:00:00.000Z",
+            dtype: "fp32",
+            shape_id: "sample_v2_mixed",
+            component: "sampling_v2",
+            visibility: "public",
+          },
+        ],
+      },
+      "/views": { views: [] },
+      "/charts": {
+        charts: [{ ...pareto, component: "sampling_v2", title: "速度 × 正确性 Pareto（fp32）" }],
+      },
+    });
+
+    const { container, root } = await renderApp();
+    expect(container.textContent).toContain("WarpGauge · Sampling v2 可视化");
+    act(() => root.unmount());
+  });
+
   it("shows the empty state when no runs exist", async () => {
     stubFetch({
       "/runs": { runs: [] },
