@@ -1,0 +1,8 @@
+{
+  "component": "gemm",
+  "shape_id": "gemm_odd",
+  "dtype": "fp32",
+  "seed": 0,
+  "distribution": "normal",
+  "protocol": "gemm_warm_v1"
+}

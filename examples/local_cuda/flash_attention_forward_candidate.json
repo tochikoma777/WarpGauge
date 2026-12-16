@@ -1,0 +1,63 @@
+{
+  "source_url": "local://flash-attention-forward-only",
+  "source_type": "local",
+  "fixed_commit": "49774b31c8d1172a5b28f72e9aed0f322bf4ccba",
+  "license": "BSD-3-Clause",
+  "retrieved_at": "2026-12-16T00:00:00Z",
+  "hardware": "RTX 5060 Laptop 8GB",
+  "dtype": "bf16",
+  "claimed_metrics": [],
+  "gate_status": "pending",
+  "extensions": {
+    "local_cuda": {
+      "mode": "source",
+      "component": "attention",
+      "call_style": "attention",
+      "entry_function": "warp_gauge_flash_fwd",
+      "binding_mode": "module",
+      "module_name": "flash_attn_2_cuda",
+      "source_dir": "tmp/stage9-runs/flash-forward-src",
+      "source_files": [
+        "csrc/flash_attn/flash_api.cpp",
+        "csrc/flash_attn/src/flash_fwd_hdim64_fp16_sm80.cu",
+        "csrc/flash_attn/src/flash_fwd_hdim64_bf16_sm80.cu",
+        "csrc/flash_attn/src/flash_fwd_hdim64_fp16_causal_sm80.cu",
+        "csrc/flash_attn/src/flash_fwd_hdim64_bf16_causal_sm80.cu"
+      ],
+      "include_dirs": [
+        "csrc/flash_attn",
+        "csrc/flash_attn/src",
+        "csrc/cutlass/include"
+      ],
+      "license_text_ref": "LICENSE",
+      "compile_defines": [
+        "FLASHATTENTION_DISABLE_BACKWARD",
+        "FLASHATTENTION_DISABLE_DROPOUT",
+        "FLASHATTENTION_DISABLE_ALIBI",
+        "FLASHATTENTION_DISABLE_SOFTCAP",
+        "FLASHATTENTION_DISABLE_LOCAL"
+      ],
+      "nvcc_flags": [
+        "-O3",
+        "-U__CUDA_NO_HALF_OPERATORS__",
+        "-U__CUDA_NO_HALF_CONVERSIONS__",
+        "-U__CUDA_NO_HALF2_OPERATORS__",
+        "-U__CUDA_NO_BFLOAT16_CONVERSIONS__",
+        "--expt-extended-lambda",
+        "--use_fast_math"
+      ],
+      "dtype_support": ["bf16"],
+      "shape_constraints": {
+        "shape_id": [
+          "mha_min",
+          "mha_odd",
+          "gqa_basic",
+          "mha_causal",
+          "mha_base"
+        ]
+      },
+      "manifest_name": "flash-attention-forward-only-49774b31-bf16",
+      "timeout_seconds": 900
+    }
+  }
+}

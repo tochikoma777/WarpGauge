@@ -163,14 +163,16 @@ def normalize_manifest(payload: dict[str, Any]) -> dict[str, Any]:
     _require_hash(payload["build_artifact_id"], "build_artifact_id", nullable=True)
     _require_string(payload["adapter_version"], "adapter_version")
 
+    extensions = payload.get("extensions", {})
     if payload["build_mode"] == "binary":
-        if payload["build_artifact_id"] is None:
+        if payload["build_artifact_id"] is None and not (
+            isinstance(extensions, dict) and extensions.get("prebuild") is True
+        ):
             _fail("build_artifact_id", "binary manifests require a build artifact id")
     if payload["visibility"] == "public" and payload["build_mode"] == "source":
         if not payload["source_url"] or not payload["source_commit"]:
             _fail("source_url", "public source requires source_url and source_commit")
 
-    extensions = payload.get("extensions", {})
     _require_mapping(extensions, "extensions")
 
     normalized = copy.deepcopy(payload)

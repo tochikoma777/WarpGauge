@@ -28,6 +28,7 @@ from .diagnosis import (
 )
 from .environment import probe_environment
 from .errors import ContractError
+from .local_cuda import local_cuda_invoke
 from .manifest import implementation_id
 from .measure import protocol_for, run_session
 from .records import ArtifactStore, RecordStore, new_record, now_rfc3339, uuid7
@@ -126,8 +127,11 @@ def _adapter_from_build(data_dir: Path, build_artifact_id: str) -> dict[str, Any
     candidate_id = manifest.get("extensions", {}).get("candidate_id")
     if candidate_id and store.decisions.status(candidate_id) != "approved":
         raise SystemExit(f"candidate {candidate_id} is not approved for measurement")
-    if manifest.get("extensions", {}).get("external"):
+    extension_data = manifest.get("extensions", {})
+    if extension_data.get("external"):
         invoke = external_invoke(data_dir, build_artifact_id, manifest)
+    elif extension_data.get("local_cuda"):
+        invoke = local_cuda_invoke(data_dir, build_artifact_id, manifest)
     else:
         invoke = adapter_invoke(manifest["adapter_version"])
     return {

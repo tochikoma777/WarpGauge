@@ -1,0 +1,8 @@
+{
+  "component": "attention",
+  "shape_id": "mha_base",
+  "dtype": "bf16",
+  "seed": 0,
+  "distribution": "normal",
+  "protocol": "attention_warm_v1"
+}

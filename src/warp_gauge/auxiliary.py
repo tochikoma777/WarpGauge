@@ -99,7 +99,13 @@ def normalize_candidate_card(payload: dict[str, Any]) -> dict[str, Any]:
     if missing:
         _fail("candidate_card", f"missing field(s): {sorted(missing)}")
     normalized = dict(payload)
-    normalized.setdefault("visibility", "public")
+    extensions_raw = payload.get("extensions", {})
+    if "visibility" not in payload:
+        normalized["visibility"] = (
+            "private"
+            if isinstance(extensions_raw, dict) and "local_cuda" in extensions_raw
+            else "public"
+        )
     normalized.setdefault("extensions", {})
     for field in ("source_url", "source_type", "fixed_commit", "retrieved_at", "hardware", "dtype", "gate_status"):
         _string(normalized[field], field)

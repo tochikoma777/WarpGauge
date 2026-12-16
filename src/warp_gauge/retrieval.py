@@ -1144,6 +1144,50 @@ def build_candidate(root: Path | str, candidate_id: str) -> dict[str, Any]:
         )
 
     extensions = candidate.get("extensions", {})
+    from .local_cuda import (
+        LOCAL_CUDA_ADAPTER_VERSION,
+        build_local_cuda_candidate,
+        is_local_cuda_candidate,
+        local_cuda_spec,
+    )
+
+    if (
+        is_local_cuda_candidate(candidate)
+        or extensions.get("adapter_version") == LOCAL_CUDA_ADAPTER_VERSION
+    ):
+        spec, error = local_cuda_spec(candidate)
+        if spec is None:
+            descriptor = {
+                "build_mode": extensions.get("local_cuda", {}).get("mode")
+                if isinstance(extensions.get("local_cuda"), dict)
+                else "source",
+                "candidate_id": candidate_id,
+                "local_cuda_error": error,
+            }
+            build = _build_record(
+                candidate_id=candidate_id,
+                impl_id=content_id(
+                    {"candidate_id": candidate_id, "local_cuda_error": error}
+                ),
+                source_commit=candidate.get("fixed_commit"),
+                builder_digest="sha256:" + sha256_hex(canonical_json(descriptor)),
+                status="failed",
+                build_mode=(
+                    "binary"
+                    if isinstance(extensions.get("local_cuda"), dict)
+                    and extensions["local_cuda"].get("mode") == "binary"
+                    else "source"
+                ),
+                artifact_hash=None,
+                reason=error,
+                extensions={
+                    "source_type": "local_cuda",
+                    "local_cuda_error": error,
+                },
+            )
+            store.builds.append(build)
+            return build
+        return build_local_cuda_candidate(data_dir, candidate, spec, store)
     if _is_external_candidate(candidate):
         spec, error = _external_spec(candidate)
         if spec is None:

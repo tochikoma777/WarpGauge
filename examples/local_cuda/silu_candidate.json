@@ -1,0 +1,32 @@
+{
+  "source_url": "local://local-cuda-example-silu",
+  "source_type": "local",
+  "fixed_commit": "local-example-silu@1",
+  "license": "Apache-2.0",
+  "retrieved_at": "2026-12-16T00:00:00Z",
+  "hardware": "RTX 5060 Laptop 8GB",
+  "dtype": "fp32",
+  "claimed_metrics": [],
+  "gate_status": "pending",
+  "extensions": {
+    "local_cuda": {
+      "mode": "source",
+      "component": "activation",
+      "call_style": "activation",
+      "entry_function": "silu_entry",
+      "source_dir": "examples/local_cuda",
+      "source_files": ["silu.cu"],
+      "dtype_support": ["fp32", "fp16", "bf16"],
+      "shape_constraints": {
+        "shape_id": [
+          "act_1d_odd",
+          "act_2d_odd",
+          "act_3d_odd",
+          "act_4d_base",
+          "act_4d_large"
+        ]
+      },
+      "manifest_name": "local-cuda-example-silu"
+    }
+  }
+}

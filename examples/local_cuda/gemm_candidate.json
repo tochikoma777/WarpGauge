@@ -1,0 +1,28 @@
+{
+  "source_url": "local://local-cuda-example-gemm",
+  "source_type": "local",
+  "fixed_commit": "local-example-gemm@1",
+  "license": "Apache-2.0",
+  "retrieved_at": "2026-12-16T00:00:00Z",
+  "hardware": "RTX 5060 Laptop 8GB",
+  "dtype": "fp32",
+  "claimed_metrics": [],
+  "gate_status": "pending",
+  "extensions": {
+    "local_cuda": {
+      "mode": "source",
+      "component": "gemm",
+      "call_style": "gemm",
+      "entry_function": "gemm_entry",
+      "source_dir": "examples/local_cuda",
+      "source_files": ["gemm.cu"],
+      "dtype_support": ["fp32"],
+      "shape_constraints": {
+        "M": [1, 17],
+        "N": [1, 19],
+        "K": [1, 23]
+      },
+      "manifest_name": "local-cuda-example-gemm"
+    }
+  }
+}
