@@ -1,0 +1,9 @@
+{
+  "component": "sampling_v2",
+  "shape_id": "sample_v2_mixed",
+  "dtype": "fp32",
+  "seed": 0,
+  "distribution": "normal",
+  "protocol": "sampling_v2_warm_v1",
+  "adapters": ["triton_sampling_v2@1"]
+}

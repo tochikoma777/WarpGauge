@@ -21,6 +21,7 @@ from .correctness import (
 from .diagnosis import (
     DiagnosticStore,
     build_report,
+    capture_nsight,
     capture_timeline,
     probe_tool,
     run_class_for,
@@ -388,61 +389,140 @@ def command_diagnose(args: argparse.Namespace) -> int:
     }
 
     if args.tool in {"nsys", "ncu"}:
-        version, reason = probe_tool(args.tool)
-        available = reason is None
-        if available:
-            reason = (
-                f"{args.tool} is present ({version}) but automated {args.tool} "
-                "parsing is not implemented in stage 3"
+        capture = capture_nsight(
+            args.tool,
+            adapter_version=adapter["adapter_version"],
+            component=component,
+            shape=shape,
+            dtype=dtype,
+            seed=seed,
+            distribution=distribution,
+            iterations=args.iterations,
+            warmup=args.warmup,
+            work_dir=data_dir / "runs" / run_id / f"{args.tool}_work",
+        )
+        config_hash = content_id(
+            {
+                "tool": args.tool,
+                "parent_record_hash": parent["record_hash"],
+                "shape": shape,
+                "dtype": dtype,
+                "seed": seed,
+                "distribution": distribution,
+            }
+        )
+        extensions = {
+            "visibility": adapter["manifest"]["visibility"],
+            "component": component,
+            "dtype": dtype,
+            "shape_id": shape["shape_id"],
+            "distribution": distribution,
+            "tool": args.tool,
+            "parent_run_id": parent["run_id"],
+        }
+        if not capture["available"]:
+            reason = capture["reason"] or f"{args.tool} diagnostics not available"
+            report = build_report(
+                run_id=run_id,
+                tool=args.tool,
+                version=capture["version"],
+                window_filter={"kind": "not_run", "reason": reason},
+                metrics=capture["metrics"],
+                status="not_available",
+                reason=reason,
             )
-        metrics: dict[str, Any] = {"tool_available": available}
-        if args.tool == "ncu":
-            metrics["counter_permissions"] = "unknown" if available else "not_available"
-            reason = f"{reason}; counter permissions not probed"
+            report_ref = _write_artifact(
+                artifacts, f"runs/{run_id}/diagnostic_report.json", report
+            )
+            raw_artifacts = [env_ref, manifest_ref, report_ref]
+            if capture.get("raw_output"):
+                raw_artifacts.append(
+                    artifacts.put_bytes(
+                        f"runs/{run_id}/{args.tool}_raw.log",
+                        capture["raw_output"].encode("utf-8"),
+                        "text/plain",
+                    )
+                )
+            tool_available = capture["metrics"].get("tool_available")
+            record_status = "skipped" if tool_available is False else "failed"
+            record = new_record(
+                run_class=run_class_for(args.tool),
+                config_hash=config_hash,
+                status=record_status,
+                input_trace_hash=parent["input_trace_hash"],
+                raw_artifacts=raw_artifacts,
+                samples=[],
+                error_summary={
+                    "stage": "diagnose",
+                    "code": (
+                        "tool_not_available"
+                        if record_status == "skipped"
+                        else "diagnostic_capture_failed"
+                    ),
+                    "message": reason,
+                },
+                extensions=extensions,
+                run_id=run_id,
+                started_at=started_at,
+                finished_at=now_rfc3339(),
+                **common,
+            )
+            records.append(record)
+            diagnostics.append(report)
+            print(
+                json.dumps(
+                    {
+                        "diagnosis": {
+                            "run_id": run_id,
+                            "diag_id": report["diag_id"],
+                            "tool": args.tool,
+                            "status": report["status"],
+                            "reason": report["reason"],
+                            "rule_hits": report["rule_hits"],
+                        },
+                        "path": str(data_dir / "diagnostics.jsonl"),
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
+
         report = build_report(
             run_id=run_id,
             tool=args.tool,
-            version=version or "not_installed",
-            window_filter={"kind": "not_run", "reason": reason},
-            metrics=metrics,
-            status="not_available",
-            reason=reason,
+            version=capture["version"],
+            window_filter=capture["window_filter"],
+            metrics=capture["metrics"],
+            status="available",
+            reason=None,
+        )
+        profile_ref = _write_artifact(
+            artifacts,
+            f"runs/{run_id}/{capture['artifact_path']}",
+            capture["artifact"],
         )
         report_ref = _write_artifact(
             artifacts, f"runs/{run_id}/diagnostic_report.json", report
         )
+        raw_artifacts = [env_ref, manifest_ref, profile_ref, report_ref]
+        if capture.get("raw_output"):
+            raw_artifacts.append(
+                artifacts.put_bytes(
+                    f"runs/{run_id}/{args.tool}_raw.log",
+                    capture["raw_output"].encode("utf-8"),
+                    "text/plain",
+                )
+            )
         record = new_record(
             run_class=run_class_for(args.tool),
-            config_hash=content_id(
-                {
-                    "tool": args.tool,
-                    "parent_record_hash": parent["record_hash"],
-                    "shape": shape,
-                    "dtype": dtype,
-                    "seed": seed,
-                    "distribution": distribution,
-                }
-            ),
-            status="skipped",
+            config_hash=config_hash,
+            status="succeeded",
             input_trace_hash=parent["input_trace_hash"],
-            raw_artifacts=[env_ref, manifest_ref, report_ref],
-            samples=[],
-            error_summary={
-                "stage": "diagnose",
-                "code": "diagnostic_not_implemented"
-                if available
-                else "tool_not_available",
-                "message": reason,
-            },
-            extensions={
-                "visibility": adapter["manifest"]["visibility"],
-                "component": component,
-                "dtype": dtype,
-                "shape_id": shape["shape_id"],
-                "distribution": distribution,
-                "tool": args.tool,
-                "parent_run_id": parent["run_id"],
-            },
+            raw_artifacts=raw_artifacts,
+            samples=capture["samples"],
+            error_summary=None,
+            extensions=extensions,
             run_id=run_id,
             started_at=started_at,
             finished_at=now_rfc3339(),
@@ -458,7 +538,7 @@ def command_diagnose(args: argparse.Namespace) -> int:
                         "diag_id": report["diag_id"],
                         "tool": args.tool,
                         "status": report["status"],
-                        "reason": report["reason"],
+                        "metrics": report["metrics"],
                         "rule_hits": report["rule_hits"],
                     },
                     "path": str(data_dir / "diagnostics.jsonl"),

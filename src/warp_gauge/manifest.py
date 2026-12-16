@@ -20,6 +20,7 @@ COMPONENTS = {
     "rope",
     "activation",
     "sampling",
+    "sampling_v2",
     "kv_cache",
     "quantization",
     "communication",

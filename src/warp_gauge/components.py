@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import activation, fused_gemm, gemm, kv_cache, moe, norm, quantization, rope, sampling
+from . import activation, fused_gemm, gemm, kv_cache, moe, norm, quantization, rope, sampling, sampling_v2
 from .canonical import content_id
 from .correctness import (
     DTYPE_TOLERANCES as ATTENTION_TOLERANCES,
@@ -119,6 +119,17 @@ COMPONENTS: dict[str, ComponentSpec] = {
         call_kwargs=sampling.sampling_call_kwargs,
         input_names=("logits",),
         protocol_version="sampling_warm_v1",
+    ),
+    "sampling_v2": ComponentSpec(
+        name="sampling_v2",
+        shapes=sampling_v2.SHAPES,
+        reference_id=sampling_v2.REFERENCE_ID,
+        tolerances=sampling_v2.DTYPE_TOLERANCES,
+        generate=sampling_v2.generate_sampling_v2_inputs,
+        reference=sampling_v2.reference_sampling_v2,
+        call_kwargs=sampling_v2.sampling_v2_call_kwargs,
+        input_names=("logits", "uniforms"),
+        protocol_version="sampling_v2_warm_v1",
     ),
     "kv_cache": ComponentSpec(
         name="kv_cache",

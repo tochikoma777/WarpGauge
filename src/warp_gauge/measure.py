@@ -72,6 +72,10 @@ def sampling_warm_v1() -> dict[str, Any]:
     return _protocol("sampling_warm_v1")
 
 
+def sampling_v2_warm_v1() -> dict[str, Any]:
+    return _protocol("sampling_v2_warm_v1")
+
+
 def kv_cache_warm_v1() -> dict[str, Any]:
     return _protocol("kv_cache_warm_v1")
 

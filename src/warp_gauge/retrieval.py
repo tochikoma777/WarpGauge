@@ -307,6 +307,11 @@ _BUILD_VERIFIERS = {
         "fused_gemm",
     ),
     "triton_sampling@1": ("triton_sampling.py", "triton_sampling", "sampling"),
+    "triton_sampling_v2@1": (
+        "triton_sampling_v2.py",
+        "triton_sampling_v2",
+        "sampling_v2",
+    ),
     "triton_kv_cache@1": ("triton_kv_cache.py", "triton_kv_cache", "kv_cache"),
     "triton_quant_gemm@1": (
         "triton_quant_gemm.py",
@@ -372,6 +377,15 @@ def _verify_snapshot(snapshot: bytes, adapter_version: str | None) -> tuple[bool
                 logits = torch.randn(2, 64, device="cuda", dtype=torch.float16)
                 out = function(
                     logits, temperature=1.0, top_k=4, top_p=0.9
+                )
+                expected = (2, 64)
+            elif kind == "sampling_v2":
+                logits = torch.randn(2, 64, device="cuda", dtype=torch.float16)
+                uniforms = torch.tensor(
+                    [0.25, 0.75], device="cuda", dtype=torch.float16
+                )
+                out = function(
+                    logits, uniforms, temperature=1.0, top_k=4, top_p=0.9
                 )
                 expected = (2, 64)
             elif kind == "kv_cache":

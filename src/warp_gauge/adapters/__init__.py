@@ -17,6 +17,7 @@ from .triton_kv_cache import triton_kv_cache
 from .triton_moe import triton_moe
 from .triton_quant_gemm import triton_quant_gemm
 from .triton_sampling import triton_sampling
+from .triton_sampling_v2 import triton_sampling_v2
 from ..correctness import reference_attention
 
 TRITON_ADAPTER_VERSION = "triton_attention_fwd@1"
@@ -28,6 +29,7 @@ TRITON_RMSNORM_ADAPTER_VERSION = "triton_rmsnorm@1"
 TRITON_ROPE_ADAPTER_VERSION = "triton_rope@1"
 TRITON_FUSED_GEMM_ADAPTER_VERSION = "triton_fused_gemm@1"
 TRITON_SAMPLING_ADAPTER_VERSION = "triton_sampling@1"
+TRITON_SAMPLING_V2_ADAPTER_VERSION = "triton_sampling_v2@1"
 TRITON_KV_CACHE_ADAPTER_VERSION = "triton_kv_cache@1"
 TRITON_QUANT_GEMM_ADAPTER_VERSION = "triton_quant_gemm@1"
 TRITON_MOE_ADAPTER_VERSION = "triton_moe@1"
@@ -225,6 +227,25 @@ def triton_sampling_manifest() -> dict[str, Any]:
     )
 
 
+def triton_sampling_v2_manifest() -> dict[str, Any]:
+    return manifest(
+        name="triton-sampling-v2",
+        language="triton",
+        adapter_version=TRITON_SAMPLING_V2_ADAPTER_VERSION,
+        component="sampling_v2",
+        shape_constraints={
+            "shape_id": [
+                "sample_v2_min",
+                "sample_v2_odd",
+                "sample_v2_topk",
+                "sample_v2_topp",
+                "sample_v2_mixed",
+            ]
+        },
+        alignment_constraints={},
+    )
+
+
 def triton_kv_cache_manifest() -> dict[str, Any]:
     return manifest(
         name="triton-kv-cache",
@@ -320,6 +341,14 @@ def triton_sampling_invoke(logits, *, temperature=1.0, top_k=0, top_p=1.0):
     )
 
 
+def triton_sampling_v2_invoke(
+    logits, uniforms, *, temperature=1.0, top_k=0, top_p=1.0
+):
+    return triton_sampling_v2(
+        logits, uniforms, temperature=temperature, top_k=top_k, top_p=top_p
+    )
+
+
 def triton_kv_cache_invoke(cache_k, cache_v, k_new, v_new, *, offset=0):
     return triton_kv_cache(
         cache_k, cache_v, k_new, v_new, offset=offset
@@ -379,6 +408,11 @@ ADAPTERS: list[dict[str, Any]] = [
         "manifest": triton_sampling_manifest(),
         "invoke": triton_sampling_invoke,
         "adapter_version": TRITON_SAMPLING_ADAPTER_VERSION,
+    },
+    {
+        "manifest": triton_sampling_v2_manifest(),
+        "invoke": triton_sampling_v2_invoke,
+        "adapter_version": TRITON_SAMPLING_V2_ADAPTER_VERSION,
     },
     {
         "manifest": triton_kv_cache_manifest(),

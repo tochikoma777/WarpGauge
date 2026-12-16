@@ -20,6 +20,7 @@ const COMPONENT_LABELS: Record<string, string> = {
   rope: "RoPE",
   fused_gemm: "Fused GEMM",
   sampling: "Sampling",
+  sampling_v2: "Sampling v2",
   kv_cache: "KV Cache",
   quantization: "Quantization",
   moe: "MoE",
@@ -359,6 +360,19 @@ export default function App() {
                   <p className="sub">
                     窗口：{formatWindow(diagnosis.window_filter)} · 工具版本：
                     {diagnosis.version}
+                  </p>
+                  <p className="sub" data-testid="diagnosis-metrics">
+                    指标：
+                    {Object.entries(diagnosis.metrics)
+                      .filter(
+                        ([, value]) =>
+                          value !== null &&
+                          typeof value !== "boolean" &&
+                          typeof value !== "object",
+                      )
+                      .slice(0, 6)
+                      .map(([key, value]) => `${key}=${String(value)}`)
+                      .join(" · ") || "—"}
                   </p>
                   <ul className="rule-hits">
                     {diagnosis.rule_hits.map((hit) => (
