@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.23 · **对应 tag**：`v0.9.0` · **生成日期**：2026-12-16
+> **当前版本**：v0.24 · **对应 tag**：`v0.9.0` · **生成日期**：2026-12-16
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -75,7 +75,7 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 **当前可执行链路**：`candidate submit` → GateDecision（人工 `approved` / `rejected`）→ `build`（固定 commit 快照 + 产物 hash + builder digest；支持本地源码、外部 GitHub 固定 commit tarball/按文件快照、本地 CUDA 源码受控构建与预编译 `.so` 二进制注册）→ `run --build-artifact` 正确性门禁（按 manifest `dtype_support` / `shape_constraints` 记 `skipped + reason`）→ 组件固定协议计时（`attention_warm_v1` / `gemm_warm_v1` / `activation_warm_v1` / `norm_warm_v1` / `rope_warm_v1` / `fused_gemm_warm_v1` / `sampling_warm_v1` / `sampling_v2_warm_v1` / `kv_cache_warm_v1` / `quant_gemm_warm_v1` / `moe_warm_v1`）→ append-only RunRecord → ViewMetric / 稳定性派生 → ChartSpec → 只读 API（`/runs` `/views` `/charts` `/diagnosis` `/candidates` `/builds`）→ React 图表 / 候选区 / SVG 导出；`warp-gauge diagnose`（`cuda_events` / `nsys` / `ncu` 自动采集解析）从 timing 父记录派生 timeline / profiling RunRecord 与 DiagnosticReport / RuleHit，经 `/diagnosis` 与前端下钻展示；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
 
-**当前阶段**：阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`，含负责人 2026-12-16 指令的 UI 门面强化）；阶段 10 任务卡 `docs/任务卡/任务卡-阶段10-L7结项审查.md` 已建（L7 结项审查，待 `/start`）：新增本地 CUDA 源码受控构建（隔离 CUDA >=12.8、生成绑定或源码模块、源码/包含目录快照、失败日志、`local_cuda@1`）与预编译 `.so` 二进制注册（hash / ELF / PyInit / 冒烟验证、`binary_only_weaker`）；首批支持 `attention` / `gemm` / `activation` 调用约定，默认 `private`，仍需人工 `approved`；自写 SiLU / GEMM CUDA 示例、二进制复用与 FlashAttention 固定 commit `49774b31…` forward-only head_dim 64 bf16 受控构建均通过门禁并产生真实 timing RunRecord；FlashAttention fp16 在 `mha_base / large_magnitude` 门禁失败（`max_abs_diff=0.0078125`，未放宽容差），最终 manifest 仅声明 `bf16`；UI 门面新增设计系统 / 覆盖地图 `/coverage` / 规则引导 / 候选未复现声称值 / 本地 CUDA 元数据 / 公开 HTML 报告导出 / 深浅色主题与响应式；L1 已在上述受控范围内关闭，L4 / L11 接受不关闭；L12–L19 按决策台账 D18 记录继续遗留后期开发；L2 / L3 / L5 / L6 / L8 / L9 / L10 保持关闭；L7 结项审查已建阶段 10 任务卡、尚未开始，未宣布项目完成。阶段 8 已收尾（tag `v0.8.0`，代码/测试提交 `405b273` / `71dd1d4`）；阶段 7 已收尾（tag `v0.7.0`，代码/测试提交 `f4e5e30` / `134c006`）；阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）。
+**当前阶段**：阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`，含负责人 2026-12-16 指令的 UI 门面强化）；阶段 10 任务卡 `docs/任务卡/任务卡-阶段10-UI门面完善与交互体验.md` 已建（UI 门面完善与交互体验收口，待 `/start`；L7 结项审查按 D19 顺延至阶段 10 收尾后）：新增本地 CUDA 源码受控构建（隔离 CUDA >=12.8、生成绑定或源码模块、源码/包含目录快照、失败日志、`local_cuda@1`）与预编译 `.so` 二进制注册（hash / ELF / PyInit / 冒烟验证、`binary_only_weaker`）；首批支持 `attention` / `gemm` / `activation` 调用约定，默认 `private`，仍需人工 `approved`；自写 SiLU / GEMM CUDA 示例、二进制复用与 FlashAttention 固定 commit `49774b31…` forward-only head_dim 64 bf16 受控构建均通过门禁并产生真实 timing RunRecord；FlashAttention fp16 在 `mha_base / large_magnitude` 门禁失败（`max_abs_diff=0.0078125`，未放宽容差），最终 manifest 仅声明 `bf16`；UI 门面新增设计系统 / 覆盖地图 `/coverage` / 规则引导 / 候选未复现声称值 / 本地 CUDA 元数据 / 公开 HTML 报告导出 / 深浅色主题与响应式；L1 已在上述受控范围内关闭，L4 / L11 接受不关闭；L12–L19 按决策台账 D18 记录继续遗留后期开发；L2 / L3 / L5 / L6 / L8 / L9 / L10 保持关闭；阶段 10 UI 门面完善任务卡已建待 `/start`；L7 结项审查按 D19 顺延至阶段 10 收尾后，尚未开始，未宣布项目完成。阶段 8 已收尾（tag `v0.8.0`，代码/测试提交 `405b273` / `71dd1d4`）；阶段 7 已收尾（tag `v0.7.0`，代码/测试提交 `f4e5e30` / `134c006`）；阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）。
 
 当前已建 `src/warp_gauge/`、`web/`、`recipes/`、`examples/local_cuda/`；`datasets/` 尚无实际用例，未建空壳。无 lint / 诊断命令；构建使用 `npm --prefix web run build`。
 
@@ -308,7 +308,7 @@ sources/<build_artifact_id>/  # 外部构建运行时解包缓存（可重建）
 
 权威来源是 `docs/状态.md`；这里只留干活会用到的指针，不复述明细。
 
-- 当前阶段：阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`）：本地 CUDA 源码/二进制接入与 FlashAttention forward-only bf16 受控构建成功，L1 关闭（范围：head_dim 64 / forward-only / bf16；fp16 在 `mha_base/large_magnitude` 门禁失败未放宽）；UI 门面强化完成；L4 / L11 接受不关闭；L2 / L3 / L5 / L6 / L8 / L9 / L10 保持关闭；L12–L19 按 D18 继续开发；阶段 10 L7 结项审查任务卡已建待 `/start`。阶段 8 已收尾（tag `v0.8.0`，代码/测试提交 `405b273` / `71dd1d4`）；阶段 7 已收尾（tag `v0.7.0`，代码/测试提交 `f4e5e30` / `134c006`）；阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）。
+- 当前阶段：阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`）：本地 CUDA 源码/二进制接入与 FlashAttention forward-only bf16 受控构建成功，L1 关闭（范围：head_dim 64 / forward-only / bf16；fp16 在 `mha_base/large_magnitude` 门禁失败未放宽）；UI 门面强化完成；L4 / L11 接受不关闭；L2 / L3 / L5 / L6 / L8 / L9 / L10 保持关闭；L12–L19 按 D18 继续开发；阶段 10 UI 门面完善与交互体验收口任务卡已建待 `/start`；L7 结项审查按 D19 顺延至阶段 10 收尾后。阶段 8 已收尾（tag `v0.8.0`，代码/测试提交 `405b273` / `71dd1d4`）；阶段 7 已收尾（tag `v0.7.0`，代码/测试提交 `f4e5e30` / `134c006`）；阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）。
 - 跨会话稳定性结论、成本账单：`—`（空态）。
 - 未获得 / 未实现：FlashAttention 完整构建（仅 forward-only head_dim<=64 / bf16；fp16 门禁失败未放宽；backward / dropout / alibi / softcap / local / 其他 head dim 被裁剪）、容器 digest、跨机稳定性、峰值带宽 / roofline；CUTLASS C++ 工具链（系统 nvcc 12.4 不支持 sm_120，基线走 `nvidia-cutlass-dsl==4.9.0`）；KV cache v2 / 量化扩展 / MoE v2；通信 / 多卡（L11 继续遗留，不申请云端、不伪造）。
 - 已装 `nsys 2026.6.1` / `ncu 2025.3.1`（`~/.local/bin`）；`ncu` 需 Windows 宿主开启 GPU 计数器权限；`diagnose --tool nsys|ncu` 已自动调用 / 解析，失败保留 `not_available + reason`（L8 已关闭）。
