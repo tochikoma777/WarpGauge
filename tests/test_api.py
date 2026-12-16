@@ -259,6 +259,50 @@ def test_charts_are_read_only_and_filtered(tmp_path):
     )
 
 
+def test_coverage_map_is_read_only_and_filters_visibility(tmp_path):
+    from warp_gauge.components import COMPONENTS
+
+    client, public, private = build_client(tmp_path)
+    public_coverage = client.get("/coverage").json()
+    assert public_coverage["component_count"] == len(COMPONENTS)
+    assert public_coverage["covered_count"] == 1
+    attention = next(
+        item
+        for item in public_coverage["components"]
+        if item["component"] == "attention"
+    )
+    assert attention["covered"] is True
+    assert attention["impl_count"] == 1
+    assert attention["impls"][0]["impl_id"] == public["impl_id"]
+    assert attention["impls"][0]["visibility"] == "public"
+    covered_components = {"attention"}
+    empty = next(
+        item
+        for item in public_coverage["components"]
+        if item["component"] not in covered_components
+    )
+    assert empty["covered"] is False
+    assert empty["impl_count"] == 0
+    assert empty["run_count"] == 0
+
+    all_coverage = client.get(
+        "/coverage", params={"include_private": "true"}
+    ).json()
+    all_attention = next(
+        item
+        for item in all_coverage["components"]
+        if item["component"] == "attention"
+    )
+    assert all_attention["impl_count"] == 2
+    assert {impl["impl_id"] for impl in all_attention["impls"]} == {
+        public["impl_id"],
+        private["impl_id"],
+    }
+    assert any(
+        impl["visibility"] == "private" for impl in all_attention["impls"]
+    )
+
+
 def test_manifest_visibility_filter(tmp_path):
     client, _, _ = build_client(tmp_path)
     assert client.get("/manifests").json()["count"] == 1
