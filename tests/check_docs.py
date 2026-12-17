@@ -54,7 +54,7 @@ REQUIRED_PATHS = [
     "pyproject.toml",
 ]
 
-# 必须具备文档头八要素的文档（不含输入件、命令、工程文件、验收报告正文）
+# 必须具备文档头八要素的文档（不含输入件、命令、工程文件、验收报告正文；README.md 为对外 Landing page，不强制文档头）
 HEADER_DOCS = [
     "docs/参考/原始需求.md",
     "docs/决策台账.md",
@@ -69,7 +69,6 @@ HEADER_DOCS = [
     "docs/记录/功能总览.md",
     "docs/记录/验收报告/README.md",
     "CODEBUDDY.md",
-    "README.md",
     "CONTRIBUTING.md",
     "CHANGELOG.md",
 ]

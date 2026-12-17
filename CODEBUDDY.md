@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.27 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
+> **当前版本**：v0.28 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -236,6 +236,7 @@ sources/<build_artifact_id>/  # 外部构建运行时解包缓存（可重建）
 
 `tests/check_docs.py`：
 - 文档头八要素必须出现在文档前 15 行的 `> ` 引用行中，取其中的 `**加粗**` 字段（检查时去掉「本文档」前缀）。
+- 例外：根目录 `README.md` 为对外 Landing page，不强制文档头八要素（仍在 `REQUIRED_PATHS` 中）。
 - 必存在路径在 `REQUIRED_PATHS`（含 `docs/参考/经验库/全量.md` 与 `执行版.md`）；需文档头的文档在 `HEADER_DOCS`；八要素文案在 `HEADER_MARKERS`。
 - 本地完整校验检查两个未入库、只读、被忽略的根目录输入件：`从0到1开发流程与规范.md`、`WarpGauge_原始需求.md`（登记于 `LOCAL_INPUT_PATHS`）；`CI=1` 模式显式跳过。二者不得提交、不得改写。
 - 当前任务卡与状态一致性（`check_task_card()`）：`docs/状态.md` 的 `| 当前阶段任务卡 | \`...\` |` 必须指向存在的任务卡；任务卡标题需为 `# 阶段 N 任务卡：...`，阶段号与文件名 `任务卡-阶段N-*.md` 一致，标题 slug 归一化后需包含文件名 slug；必须含 `## 0.` 至 `## 7.` 八个章节。`tests/test_docs.py` 含 3 项测试：`test_bootstrap_docs_complete`、`test_current_task_card_matches_state`、`test_task_card_gate_rejects_stale_title(tmp_path)`。
