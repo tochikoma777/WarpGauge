@@ -514,3 +514,45 @@ def test_build_listing_and_visibility(tmp_path):
     assert private_entry["candidate_gate_status"] == "rejected"
     assert client.get(f"/builds/{private_entry['build_artifact_id']}").status_code == 404
     assert client.get("/builds/" + "0" * 64).status_code == 404
+
+
+def test_build_log_is_read_only_and_filters_visibility(tmp_path):
+    client, _, _ = build_client(tmp_path)
+    public_build = client.get("/builds").json()["builds"][0]
+    private_build = next(
+        item
+        for item in client.get("/builds", params={"include_private": "true"}).json()[
+            "builds"
+        ]
+        if item["visibility"] == "private"
+    )
+    public_dir = tmp_path / "builds" / public_build["build_artifact_id"]
+    private_dir = tmp_path / "builds" / private_build["build_artifact_id"]
+    public_dir.mkdir(parents=True)
+    private_dir.mkdir(parents=True)
+    (public_dir / "build.log").write_text("public build log\n", encoding="utf-8")
+    (private_dir / "build.log").write_text("private build log\n", encoding="utf-8")
+
+    public_response = client.get(f"/builds/{public_build['build_artifact_id']}/log")
+    assert public_response.status_code == 200
+    public_payload = public_response.json()
+    assert public_payload["available"] is True
+    assert public_payload["content"] == "public build log\n"
+    assert public_payload["visibility"] == "public"
+    assert public_payload["truncated"] is False
+
+    private_url = f"/builds/{private_build['build_artifact_id']}/log"
+    assert client.get(private_url).status_code == 404
+    private_response = client.get(private_url, params={"include_private": "true"})
+    assert private_response.status_code == 200
+    assert private_response.json()["content"] == "private build log\n"
+    assert private_response.json()["visibility"] == "private"
+
+    (public_dir / "build.log").unlink()
+    missing = client.get(f"/builds/{public_build['build_artifact_id']}/log")
+    assert missing.status_code == 200
+    assert missing.json()["available"] is False
+    assert missing.json()["content"] is None
+    assert missing.json()["reason"] == "build.log not recorded"
+
+    assert client.get("/builds/" + "0" * 64 + "/log").status_code == 404

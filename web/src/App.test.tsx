@@ -730,6 +730,146 @@ describe("App", () => {
     act(() => root.unmount());
   });
 
+  it("supports build log viewing, retest links and chart point drilldown", async () => {
+    const buildId = "3".repeat(64);
+    stubFetch({
+      "/runs": {
+        runs: [
+          {
+            run_id: "run-1",
+            record_hash: "d".repeat(64),
+            impl_id: "c".repeat(64),
+            adapter_version: "local_cuda@1",
+            run_class: "timing",
+            status: "succeeded",
+            started_at: "2026-12-16T10:00:00.000Z",
+            dtype: "fp32",
+            shape_id: "act_4d_base",
+            component: "attention",
+            visibility: "public",
+          },
+        ],
+      },
+      "/views": { views: [] },
+      "/charts": { charts: [pareto] },
+      "/diagnosis": { diagnoses: [diagnosis] },
+      "/candidates": {
+        candidates: [
+          {
+            candidate_id: "1".repeat(64),
+            source_url: "local://example",
+            source_type: "local",
+            fixed_commit: "2".repeat(40),
+            license: "Apache-2.0",
+            retrieved_at: "2026-12-16T00:00:00Z",
+            hardware: "RTX 5060",
+            dtype: "fp32",
+            claimed_metrics: [
+              { name: "latency_ms", value: 0.01, reproduction_status: "unreproduced" },
+            ],
+            gate_status: "approved",
+            gate_reason: null,
+            gate_decided_at: "2026-12-16T00:00:00Z",
+            gate_decided_by: "负责人",
+            visibility: "private",
+            extensions: {},
+          },
+        ],
+      },
+      "/builds": {
+        builds: [
+          {
+            build_artifact_id: buildId,
+            candidate_id: "1".repeat(64),
+            impl_id: "4".repeat(64),
+            source_commit: "2".repeat(40),
+            builder_digest: "sha256:" + "5".repeat(64),
+            created_at: "2026-12-16T00:00:00Z",
+            status: "built",
+            build_mode: "source",
+            artifact_hash: "6".repeat(64),
+            reason: null,
+            visibility: "private",
+            candidate_gate_status: "approved",
+            extensions: {
+              local_cuda: {
+                mode: "source",
+                binding_mode: "generated",
+                entry_function: "silu_entry",
+                reproducibility: "source_build",
+                module_name: "wg_local_test",
+                source_tree_hash: "7".repeat(64),
+                toolchain: { version: "12.8.0" },
+              },
+            },
+          },
+        ],
+      },
+      [`/builds/${buildId}/log`]: {
+        build_artifact_id: buildId,
+        filename: "build.log",
+        available: true,
+        reason: null,
+        content: "$ nvcc silu.cu\nbuild ok\n",
+        size_bytes: 24,
+        truncated: false,
+        visibility: "private",
+      },
+      "/coverage": {
+        component_count: 2,
+        covered_count: 1,
+        impl_count: 1,
+        components: [],
+      },
+      "/environment": {
+        gpu: "RTX 5060",
+        driver: "591.86",
+        pytorch: "2.11.0+cu128",
+        triton: "3.6.0",
+        sm: "12.0",
+      },
+    });
+
+    const { container, root } = await renderApp();
+    expect(
+      container.querySelector('[data-testid="candidate-meta"]')?.textContent,
+    ).toContain("Apache-2.0");
+    expect(
+      container.querySelector('[data-testid="retest-link-launch_overhead-comparison"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="retest-links-hit-launch_overhead"]')?.textContent,
+    ).toContain("逐实现对比");
+
+    const toggle = container.querySelector(
+      `[data-testid="build-log-toggle-${buildId}"]`,
+    ) as HTMLButtonElement;
+    await act(async () => {
+      toggle.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      container.querySelector('[data-testid="build-log"]')?.textContent,
+    ).toContain("nvcc silu.cu");
+    expect(
+      container.querySelector(`[data-testid="build-log-download-${buildId}"]`),
+    ).not.toBeNull();
+
+    const point = container.querySelector(
+      '[data-testid="chart-pareto"] svg [role="button"]',
+    ) as SVGGElement;
+    await act(async () => {
+      point.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(
+      container.querySelector('[data-testid="pareto-selection"]')?.textContent,
+    ).toContain("sdpa@1");
+    expect(
+      container.querySelector('[data-testid="pareto-selection"] a[href="#rule-guide-panel"]'),
+    ).not.toBeNull();
+    act(() => root.unmount());
+  });
+
   it("shows the empty state when no runs exist", async () => {
     stubFetch({
       "/runs": { runs: [] },
