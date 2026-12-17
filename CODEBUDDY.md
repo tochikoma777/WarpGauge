@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.26 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
+> **当前版本**：v0.27 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -49,7 +49,7 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 | 候选 / 构建 API | `curl 'http://127.0.0.1:8000/candidates?include_private=true'`；`/builds` 同理 |
 | 前端依赖 | `npm --prefix web ci`（Node.js 20 LTS；React 18 / Vite 5 / Vitest 2 / TypeScript 5.5） |
 | 组件覆盖地图 API | `curl 'http://127.0.0.1:8000/coverage?include_private=true'`（只读；含全部组件覆盖 / 仅失败 / 未运行） |
-| 前端开发 / 测试 | `npm --prefix web run dev -- --host 127.0.0.1`；`npm --prefix web test`（18 项，含覆盖地图 / 规则引导 / 本地 CUDA 展示 / 公开报告） |
+| 前端开发 / 测试 | `npm --prefix web run dev -- --host 127.0.0.1`；`npm --prefix web test`（19 项，含覆盖地图 / 规则引导 / 本地 CUDA 展示 / 公开报告） |
 | 前端单文件测试 | `npm --prefix web test -- src/format.test.ts` |
 | 前端测试 / 构建 | `npm --prefix web test`（脚本即 `vitest run`）/ `npm --prefix web run build`（含 `tsc --noEmit`） |
 | 前端覆盖率 | `npm --prefix web run coverage` |
@@ -58,7 +58,7 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 
 **依赖口径**：Python 需 3.11（`pyproject.toml` 要求 `>=3.11,<4`）；`-e '.[dev]'` 会装好运行时依赖与 `pytest` / `httpx` / `pytest-cov`；`torch` / `triton` 属 `[gpu]`，CI 不装，相关测试模块靠 `pytest.importorskip` 跳过。本地真实测量需 `-e '.[gpu]'`；RTX 5060（sm_120）用上面的 cu128 index 装 torch，Linux x86_64 下 triton 通常随 torch wheel 带入，缺失时用 `.[gpu]` 补装。CUTLASS 基线用 `.[cutlass]`（`nvidia-cutlass-dsl==4.9.0`）；系统 `nvcc` 12.4 不支持 sm_120，PyTorch/Triton 不依赖它，C++ CUTLASS 未支持。前端命令均需 Node.js 20 LTS。本地 CUDA 源码构建另需隔离 CUDA >=12.8 工具链（`WARP_GAUGE_CUDA_HOME` 指向含 `bin/nvcc` 且支持 `compute_120` 的前缀，阶段 9 实测 `tmp/stage8-runs/l1/cuda128-conda`，`nvcc` 12.8.93）；预编译 `.so` 模式不调用 nvcc，但仍需当前 torch/Python ABI 与 CUDA 可加载。
 
-**路径与版本口径**：CLI 的 `--data` 默认 `tmp/runs`（`cli.py:43`，`tmp/` 已被忽略），省略时写到该目录；`pyproject.toml` 包版本恒为 `0.0.0`，阶段版本只看 git tag（当前 `v0.9.0`，阶段 9 已收尾；`v0.8.0` 为上一阶段），不要从包版本判断阶段。
+**路径与版本口径**：CLI 的 `--data` 默认 `tmp/runs`（`cli.py:43`，`tmp/` 已被忽略），省略时写到该目录；`pyproject.toml` 包版本恒为 `0.0.0`，阶段版本只看 git tag（当前 `v0.10.0`，阶段 10 已收尾，阶段 11 任务卡待 `/start`；`v0.9.0` 为上一阶段），不要从包版本判断阶段。
 
 **全新 clone 首跑**：建 venv 并装 `.[dev]` → `CI=1 python tests/check_docs.py` → `CI=1 python -m pytest tests/ -q`。无 torch 时正确性 / 测量模块自动跳过，其余应全绿；本地完整文档校验（不带 `CI=1`）要求两个未入库输入件存在，只由负责人执行。
 
@@ -74,7 +74,7 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 > **命名声明**：WarpGauge 与 `warpdotdev/Warp`（终端 / agentic 开发环境）及 NVIDIA Warp / `warp-lang`（GPU 仿真与 kernel 框架）**无关联**。
 
-**当前可执行链路**：`candidate submit` → GateDecision（人工 `approved` / `rejected`）→ `build`（固定 commit 快照 + 产物 hash + builder digest；支持本地源码、外部 GitHub 固定 commit tarball/按文件快照、本地 CUDA 源码受控构建与预编译 `.so` 二进制注册）→ `run --build-artifact` 正确性门禁（按 manifest `dtype_support` / `shape_constraints` 记 `skipped + reason`）→ 组件固定协议计时（`attention_warm_v1` / `gemm_warm_v1` / `activation_warm_v1` / `norm_warm_v1` / `rope_warm_v1` / `fused_gemm_warm_v1` / `sampling_warm_v1` / `sampling_v2_warm_v1` / `kv_cache_warm_v1` / `quant_gemm_warm_v1` / `moe_warm_v1`）→ append-only RunRecord → ViewMetric / 稳定性派生 → ChartSpec → 只读 API（`/runs` `/views` `/charts` `/diagnosis` `/candidates` `/builds`）→ React 图表 / 候选区 / SVG 导出；`warp-gauge diagnose`（`cuda_events` / `nsys` / `ncu` 自动采集解析）从 timing 父记录派生 timeline / profiling RunRecord 与 DiagnosticReport / RuleHit，经 `/diagnosis` 与前端下钻展示；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
+**当前可执行链路**：`candidate submit` → GateDecision（人工 `approved` / `rejected`）→ `build`（固定 commit 快照 + 产物 hash + builder digest；支持本地源码、外部 GitHub 固定 commit tarball/按文件快照、本地 CUDA 源码受控构建与预编译 `.so` 二进制注册）→ `run --build-artifact` 正确性门禁（按 manifest `dtype_support` / `shape_constraints` 记 `skipped + reason`）→ 组件固定协议计时（`attention_warm_v1` / `gemm_warm_v1` / `activation_warm_v1` / `norm_warm_v1` / `rope_warm_v1` / `fused_gemm_warm_v1` / `sampling_warm_v1` / `sampling_v2_warm_v1` / `kv_cache_warm_v1` / `quant_gemm_warm_v1` / `moe_warm_v1`）→ append-only RunRecord → ViewMetric / 稳定性派生 → ChartSpec → 只读 API（`/health` `/environment` `/runs` `/views` `/charts` `/diagnosis` `/manifests` `/candidates` `/builds` 含 `/builds/{id}/log` `/coverage`，完整路由见 §4.2）→ React 图表 / 候选区 / SVG 导出；`warp-gauge diagnose`（`cuda_events` / `nsys` / `ncu` 自动采集解析）从 timing 父记录派生 timeline / profiling RunRecord 与 DiagnosticReport / RuleHit，经 `/diagnosis` 与前端下钻展示；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
 
 **当前阶段**：阶段 10（UI 门面完善与交互体验收口）已收尾（2026-12-17，tag `v0.10.0`，代码/测试提交 `a28c24b` / `1a7fba0`，tag 指向 `1a7fba0`，收尾文档提交在 tag 之后）：完成真实浏览器审视与修复、L17（Playwright 浏览器级测试 / 10 张截图与视觉回归基线 / 导出下载断言）、`/builds/{build_artifact_id}/log` 只读构建日志查看与下载（默认过滤 private / closed，前端按 include_private 展示）、规则引导到复测图联动、图表点位/单元格下钻与 tooltip/图例/失败点链路、候选/构建/本地 CUDA 结构化元数据；L17 关闭；负责人 2026-12-17 反馈当前 UI 不完全满意、后期再优化（登记 L20）；阶段 11 L7 结项审查任务卡 `docs/任务卡/任务卡-阶段11-L7结项审查.md` 已建待 `/start`，未开始下一阶段、未宣布项目完成。阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`，含 UI 门面强化与本地 CUDA 接入）；阶段 8/7/6 已收尾（`v0.8.0` / `v0.7.0` / `v0.6.0`）。
 
