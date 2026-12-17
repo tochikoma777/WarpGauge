@@ -1,299 +1,455 @@
 # WarpGauge
 
-**A Trustworthy LLM Kernel Lab** — 面向大模型算子的可信实验台。
+**A Trustworthy LLM Kernel Lab** — 面向大模型算子的可信测量、对比与可视化实验台。
 
 > **文件名**：README.md（固定，不带版本号）
-> **当前版本**：v0.20 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
+> **当前版本**：v0.21 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
-> **本文档唯一回答的问题**：人怎么安装、怎么跑、怎么贡献
+> **本文档唯一回答的问题**：人怎么安装、怎么跑、怎么用、怎么参与贡献
+
+![Release](https://img.shields.io/github/v/tag/tochikoma777/WarpGauge?label=release&color=2563eb)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue)
+![Python](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)
+![Node](https://img.shields.io/badge/node-20%20LTS-5FA04E?logo=nodedotjs&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-pytest%20190%20%7C%20vitest%2019-brightgreen)
+![Docs](https://img.shields.io/badge/docs-check__docs%20passing-brightgreen)
 
 > **名称声明**：WarpGauge 与 `warpdotdev/Warp`（终端 / agentic 开发环境）及 NVIDIA Warp / `warp-lang`（GPU 仿真与 kernel 框架）**无关联**。本项目是独立的 LLM 算子测量与可视化实验台。
 
-## 亮点
+## 目录
 
-- **正确性先于性能**：参考实现、dtype 分档容差、多分布输入、NaN/Inf、确定性与捷径检测，未过门禁不进性能结论。
-- **趋势稳定复现是一等结果**：固定计时协议、执行顺序轮换、跨日复测；输出排序反转率、秩相关、离散度与置信区间。
-- **测试与分析分离**：计时运行 / 时间线采样 / 深度剖析三类分列，剖析数字只进诊断区。
-- **测量血缘可追**：内容寻址产物 + append-only RunRecord + 完整血缘，点图可下钻到单次测量。
-- **图表可复算**：ChartSpec 绑定问句、来源 `record_hash` / `view_id`、可比性分组与水印；失败点保留可见。
-- **矢量导出**：单图 SVG 导出，带运行标识；公开导出过滤 private / closed 实现。
-- **美且可信的图表**：每图绑定问句、自带测量条件水印；不截断坐标轴、不省略误差棒、不隐藏失败点。
+- [为什么是 WarpGauge](#为什么是-warpgauge)
+- [核心特性](#核心特性)
+- [界面预览](#界面预览)
+- [支持的组件与实现](#支持的组件与实现)
+- [快速开始](#快速开始)
+- [典型工作流](#典型工作流)
+- [代表性实测结果](#代表性实测结果)
+- [诊断与规则](#诊断与规则)
+- [可视化与只读 API](#可视化与只读-api)
+- [架构与核心不变量](#架构与核心不变量)
+- [接入新算子](#接入新算子)
+- [开发与测试](#开发与测试)
+- [边界与已知限制](#边界与已知限制)
+- [路线图](#路线图)
+- [文档](#文档)
+- [贡献](#贡献)
+- [许可证与声明](#许可证与声明)
 
-## 当前状态
+## 为什么是 WarpGauge
 
-**阶段 10 UI 门面完善与交互体验收口已收尾（2026-12-17，tag `v0.10.0`，代码/测试提交 `a28c24b` / `1a7fba0`）：真实浏览器审视与修复、L17（Playwright 浏览器级测试 / 10 张截图与视觉回归基线 / 导出下载断言）、只读构建日志 `/builds/{id}/log` 查看/下载（private / closed 过滤）、规则引导复测图与图皮下钻、候选/构建/本地 CUDA 结构化元数据；L17 关闭；L20 登记（负责人 2026-12-17 反馈当前 UI 后期再优化）；阶段 11 L7 结项审查任务卡已建待 `/start`。** 阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`），含负责人 2026-12-16 指令的 UI 门面强化与本地 CUDA 接入；阶段 8 已收尾（tag `v0.8.0`，代码/测试提交 `405b273` / `71dd1d4`）。 阶段 9 新增本地 CUDA 算子接入：源码模式用隔离 CUDA 12.8 工具链固定编译 PyTorch CUDA 扩展，记录源码树/包含目录 hash、`nvcc` / torch 版本、编译参数、`artifact_hash`、`builder_digest` 与失败日志；二进制模式登记预编译 `.so`（hash / ELF / PyInit / 冒烟校验，标注 `binary_only_weaker`）；候选默认 `private` 且仍须人工 `approved`；首批支持 `attention` / `gemm` / `activation` 调用约定，自写 SiLU / GEMM CUDA 示例与 FlashAttention 固定 commit `49774b31…` forward-only head_dim 64 bf16 受控构建均通过门禁并产生真实 timing RunRecord；FlashAttention fp16 在 `mha_base / large_magnitude` 门禁失败（未放宽容差），最终 manifest 仅声明 `bf16`；L1 在受控范围内关闭，L4 / L11 接受不关闭，L12–L19 按决策台账 D18 记录继续遗留后期开发。UI 门面新增现代化设计系统（深浅色主题、响应式、卡片化布局）、组件覆盖地图（`/coverage`）、诊断规则引导、候选未复现声称值展示、本地 CUDA 构建元数据展示、公开 HTML 可引用报告导出；阶段 10 在此基础上完成 UI 收口、L17、构建日志只读入口与交互深化（tag `v0.10.0`）；L7 结项审查由阶段 11 任务卡执行，审查通过并获负责人确认前不宣布项目完成。阶段 8 的 Nsight 自动接入与采样 v2、阶段 7 的 KV cache / 量化 / MoE、阶段 6 的五组件、L9 外部固定 commit 源构建、cuBLAS / CUTLASS 基线、正确性门禁、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出、timeline 诊断与候选 / 人工闸门 / 隔离构建链路保持可用。
+做 LLM 算子优化时，最常遇到三个问题：
 
-- 阶段 10 实测（2026-12-17，真实数据浏览器验证）：Playwright 1.52.0 E2E 在 `tmp/stage9-runs/local-data` 与 `tmp/stage8-runs/data` 通过；10 张截图视觉回归基线与 3 个下载证据（真实构建 `build.log`、公开 HTML 报告、公开 SVG）；pytest 190 / vitest 19；真实浏览器发现并修复对比图标签重叠、图例不可见、网格拉伸、移动端图表可读性与 favicon 404。
-- 阶段 9 实测（单会话协议冒烟，RTX 5060 Laptop 8GB，均经人工闸门与构建产物测量，500 样本 / 5 轮）：本地 CUDA 源码 SiLU（`examples/local_cuda/silu.cu`，构建 `1d2cf9f8…`，`artifact_hash=b5489f29…`）中位 `0.011664 ms`；同一 `.so` 二进制模式登记（构建 `216ee949…`）中位 `0.037488 ms`；本地 CUDA GEMM 示例（`examples/local_cuda/gemm.cu`，fp32 `gemm_odd`，构建 `168599b0…`）中位 `0.011136 ms`；FlashAttention forward-only bf16（构建 `5ecff6d6…`，`artifact_hash=1de82556…`，manifest 仅 `bf16`）中位 `0.019952 ms`、p95 `0.056371 ms`（`run_id=01a27f22-6ed8-7d32-b2dc-18974fbb75cc`）。FlashAttention fp16 两次受控构建均因 `mha_base / large_magnitude` 最大绝对差 `0.0078125` 未过门禁，未放宽阈值，证据保留于 `tmp/stage9-runs/data/`。
-- 阶段 8 实测（单会话协议冒烟，RTX 5060 Laptop 8GB）：采样 v2 `sampling_v2` `triton_sampling_v2@1`（fp32 `sample_v2_mixed`，500 样本 / 5 轮）中位 `0.049888 ms`、p95 `0.072330 ms`；sampling v1 复跑中位 `0.026736 ms` 不回归。诊断真实采集：`nsys 2026.6.1` 100 次 kernel `kernel_time_share=0.8170`、`launch_overhead=0.011857 ms/iteration`；`ncu 2025.3.1` `_attention_fwd` `duration_ms=0.122624`、Compute 14.55%、Memory 25.24%、Occupancy 8.33%。
-- L1 FlashAttention（2026-12-16，阶段 9 受控范围内关闭）：固定 commit `49774b31…` / PyPI sdist `flash_attn-2.8.3.post2.tar.gz`（sha256 `d0f9f0b0…`，BSD-3-Clause）经 `examples/local_cuda/prepare_flash_attention_forward.py` 受控裁剪为 forward-only head_dim 64 源码，隔离 CUDA 12.8.93 固定参数编译，候选 `dab4a335…` → 人工 `approved` → 构建 `5ecff6d6…` → bf16 门禁全通过 → timing；fp16 两次尝试均在 `mha_base / large_magnitude` 失败（最大绝对差 `0.0078125`，未放宽），最终 manifest 仅声明 `bf16`；backward / dropout / alibi / softcap / local / 其他 head dim 被裁剪，完整构建仍属后续增强。
-- 阶段 7 实测（单会话协议冒烟，RTX 5060 Laptop 8GB）：KV cache `0.090240 ms`、量化 `0.276960 ms`、MoE `0.238608 ms`（均 fp32、500 样本 / 5 轮、构建产物测量；候选 `triton_kv_cache@1` / `triton_quant_gemm@1` / `triton_moe@1` 经人工闸门批准与隔离构建）。
-- 阶段 6 实测（单会话协议冒烟，RTX 5060 Laptop 8GB）：五组件 fp32 各 500 样本 / 5 轮——激活 `0.038128 ms`、Norm `0.021696 ms`、RoPE `0.024016 ms`、融合 GEMM `0.081728 ms`、采样 `0.026192 ms`；L9 外部候选 ByteDance-Seed/VeOmni @ `68d112c4…` 门禁通过并入库（fp16 `gemm_odd`，中位 `0.034576 ms`）。
-- 官方基线：cuBLAS fp32 `gemm_base` 中位 `0.047120 ms`（同版本对比 Triton `0.060192 ms`）；fp16 `gemm_base` Triton `0.035552 ms` / cuBLAS `0.024800 ms` / CUTLASS `0.101920 ms`（CUTLASS 含 CuTe DSL 包装层开销，仅作分列比较）。
-- 阶段 4 候选：FlashAttention 固定 commit `b4a674a` 因 py311/cu128 无二进制 wheel 被人工拒绝；本地 Triton 固定 commit `fc26be9` 被批准，构建产物 `34d9f5c5…` 完成后通过门禁并入库（500 样本 / 5 轮，中位 0.08496 ms）。
-- 阶段 2 实测：4 个会话 × 2 实现 × 500 样本 / 5 轮；覆盖 2 个日历日期（2026-12-11 ×3、2026-12-12 ×1），稳定性 `available`（反转率 0、Spearman/Kendall 1.0）。
-- 阶段 3 诊断：1 条真实 `cuda_events` timeline（100 样本，warmup 25）；`kernel_time_share=0.8940`、`launch_overhead=0.018165 ms/iteration`，两条规则均命中。阶段 8 起 `diagnose --tool nsys|ncu` 已自动调用 / 解析 Nsight 报告（失败保留 `not_available + reason`）。
-- 代码 tag：`v0.10.0`（阶段 10，代码/测试提交 `a28c24b` / `1a7fba0`，tag 指向 `1a7fba0`）；`v0.9.0` 为阶段 9，`v0.8.0` 为阶段 8，`v0.7.0` 为阶段 7，`v0.6.0` 为阶段 6，`v0.5.0` 为阶段 5；阶段 11 L7 结项审查任务卡已建待 `/start`。
-- 平台命令：`warp-gauge probe` / `run` / `diagnose` / `serve` / `candidate` / `build` 已可用；`run` 支持 `attention_smoke.json`、`gemm_smoke.json`、`kv_cache_smoke.json`、`quantization_smoke.json`、`moe_smoke.json`、`sampling_v2_smoke.json`、`attention_bf16_smoke.json`、`local_cuda_gemm_smoke.json` 以及激活 / Norm / RoPE / 融合 GEMM / 采样 v1 recipe；`/charts` 支持 `component` 过滤（含 `activation` / `norm` / `rope` / `fused_gemm` / `sampling` / `sampling_v2` / `kv_cache` / `quantization` / `moe`）；系统 `nvcc` 12.4 不支持 sm_120，本地 CUDA 源码构建使用隔离 CUDA 12.8（`WARP_GAUGE_CUDA_HOME`，阶段 9 实测 `tmp/stage8-runs/l1/cuda128-conda` 前缀），CUTLASS 基线走 `nvidia-cutlass-dsl==4.9.0`（`pip install -e '.[cutlass]'`）。
+- **作者说很快，自己却复现不出来**：缺少固定提交、环境指纹、编译参数与原始样本，数字无法追溯。
+- **同一份代码，今天和明天差一大截**：没有统一热身、采样、轮换与跨日复测，就分不清是真实差异还是噪声。
+- **知道慢，却不知道慢在哪**：计时结果和性能剖析混在一起，问题定位靠猜。
 
+WarpGauge 把「正确性门禁 → 固定协议计时 → 不可变记录 → 稳定复现分析 → 可视化与诊断」做成一条本地可复现的流水线：**正确性先于性能，声称值一律标 `unreproduced` 并重新实测，失败记录保留可见，剖析数字只进诊断区**。它面向 LLM 算子开发者、推理框架工程师、需要评估私有 kernel 的团队，以及希望把性能结论做成可审计证据的研究者。
 
-## 五分钟上手
+## 核心特性
 
-需要 Python `>=3.11,<4`（正式测量用 3.11.x）与 Node.js 20 LTS；文档校验零第三方依赖。
+- **正确性先于性能**：参考实现、按 dtype 分档容差、多输入分布（含大值 / 近零 / 负值 / 非均匀 / 边界值）、NaN/Inf、确定性、捷径检测；没过门禁的实现不会进入性能排名。
+- **统一计时协议**：25 次 warmup + 100 样本 × 5 轮、多实现顺序轮换、CUDA events 计时；结果不是单个中位数，而是带样本、轮次、IQR/MAD、bootstrap CI 与可比性分组的完整视图。
+- **可追溯的测量血缘**：append-only `RunRecord` + 内容寻址产物 + SHA-256 哈希 + 完整环境指纹；图上的每个点都能下钻到来源运行与原始样本。
+- **图表可复算、可审计**：`ChartSpec` 绑定问句、来源 `record_hash`、可比性分组与水印；不截断坐标轴、不省略误差棒、不隐藏失败点与未过门禁点。
+- **测试与分析分离**：计时运行 / 时间线采样 / 深度剖析三类记录分列；`cuda_events`、`nsys`、`ncu` 自动采集或保留 `not_available + reason`，剖析数字只用于诊断。
+- **人工闸门与私有隔离**：候选必须经人工 `approved` 才能隔离构建；私有实现默认 `private`，不进公开检索、公开导出与公开报告；声称值只是候选元数据，强制标 `unreproduced`。
+- **多实现与本地 CUDA 接入**：支持 PyTorch 参考、Triton、cuBLAS、CUTLASS CuTe DSL，以及本地 CUDA C++ 源码编译和预编译 `.so` 二进制注册。
+- **美且可信的界面**：深浅色主题、响应式布局、Pareto / 对比 / 热力 / 血缘 / 稳定性 / Roofline 空态、组件覆盖地图、诊断规则引导、交互下钻、SVG 与公开 HTML 报告导出；配套 Playwright 真实浏览器测试与视觉回归基线。
+
+## 界面预览
+
+| 总览与组件覆盖地图 | 图表、下钻与诊断引导 |
+|---|---|
+| ![WarpGauge 总览界面](web/e2e/baselines/desktop-light-top.png) | ![WarpGauge 图表界面](web/e2e/baselines/desktop-light-charts.png) |
+
+> 截图为真实证据数据驱动的浏览器基线（`web/e2e/baselines/`，共 10 张，覆盖深浅色、移动端、空态 / 错误态 / 失败态）。本地启动方式见[快速开始](#快速开始)。
+
+## 支持的组件与实现
+
+| 组件 | 计时协议 | 已接入的代表实现 / 基线 | 说明 |
+|---|---|---|---|
+| Attention | `attention_warm_v1` | PyTorch SDPA `sdpa_math_wrapper@1`、Triton `triton_attention_fwd@1`、本地 CUDA/FlashAttention `local_cuda@1` | MHA/GQA、causal、head_dim 64；FlashAttention 受控范围为 forward-only / head_dim ≤ 64 / bf16 |
+| GEMM | `gemm_warm_v1` | Triton `triton_gemm@1`、cuBLAS `cublas_torch_mm@1`、CUTLASS CuTe DSL 基线、本地 CUDA GEMM 示例、外部固定 commit 候选 | 5 shape × 3 dtype × 6 分布；matrix 容差 |
+| 融合 GEMM | `fused_gemm_warm_v1` | Triton `triton_fused_gemm@1` | bias + GELU tanh |
+| Norm | `norm_warm_v1` | Triton `triton_rmsnorm@1` | RMSNorm，eps = 1e-5 |
+| RoPE | `rope_warm_v1` | Triton `triton_rope@1` | split-half，base = 10000 |
+| 激活 | `activation_warm_v1` | Triton `triton_silu@1`、本地 CUDA SiLU 示例 | SiLU |
+| 采样 v1 | `sampling_warm_v1` | Triton `triton_sampling@1` | 确定性 temperature / top-k / top-p 过滤与重归一化 |
+| 采样 v2 | `sampling_v2_warm_v1` | Triton `triton_sampling_v2@1` | seed 确定性 uniforms 进入 input trace；逆 CDF one-hot |
+| KV cache | `kv_cache_warm_v1` | Triton `triton_kv_cache@1` | out-of-place 连续追加，不修改输入缓存 |
+| 量化 | `quant_gemm_warm_v1` | Triton `triton_quant_gemm@1` | INT8 对称 per-tensor 动态 W8A8 量化 GEMM |
+| MoE | `moe_warm_v1` | Triton `triton_moe@1` | top-k 路由 + 专家加权累加，并列按专家索引升序 |
+
+> 所有实现均先走对应组件形状矩阵的正确性门禁；`dtype_support` / `shape_constraints` 未声明项记为 `skipped + reason`，不计为通过。
+
+## 快速开始
+
+### 环境要求
+
+| 依赖 | 要求 |
+|---|---|
+| Python | `>=3.11,<4`（正式测量建议 3.11.x） |
+| Node.js | 20 LTS（仅运行前端需要） |
+| GPU | 仅真实 GPU 测量需要；RTX 5060（sm_120）使用 PyTorch cu128 wheel。只跑文档校验和 CPU 测试可不装 GPU 依赖 |
+| CUDA 工具链 | 本地 CUDA **源码构建**需要隔离的 CUDA ≥ 12.8（通过 `WARP_GAUGE_CUDA_HOME` 指向含 `bin/nvcc` 且支持 `compute_120` 的前缀）；二进制 `.so` 模式不调用 `nvcc` |
+
+### 安装
 
 ```bash
-# 1. 文档与骨架校验（零依赖；新鲜 clone 使用 CI 模式）
-CI=1 python tests/check_docs.py
+git clone https://github.com/tochikoma777/WarpGauge.git
+cd WarpGauge
 
-# 2. Python 3.11 测量环境
+# Python 3.11 虚拟环境与运行时 + 测试依赖
 python3.11 -m venv .venv
 .venv/bin/python -m pip install -e '.[dev]'
 
-# 3. GPU 依赖：RTX 5060（sm_120）需要 cu128 构建
+# 真实 GPU 测量依赖（RTX 5060 / sm_120）
 .venv/bin/python -m pip install torch --index-url https://download.pytorch.org/whl/cu128
-# 可选：CUTLASS 基线（CuTe DSL，固定 4.9.0；不需要系统 nvcc）
+# triton 通常随 torch wheel 带入；如缺失再执行：
+# .venv/bin/python -m pip install -e '.[gpu]'
+
+# 可选：CUTLASS CuTe DSL 基线（固定 nvidia-cutlass-dsl==4.9.0，不依赖系统 nvcc）
 .venv/bin/python -m pip install -e '.[cutlass]'
 
-# 4. 全部测试
-.venv/bin/python -m pytest tests/ -q
+# 前端依赖
+npm --prefix web ci
+```
 
-# 5. 覆盖率
-.venv/bin/python -m pytest --cov=warp_gauge --cov-report=term-missing tests/ -q
+### 3 分钟跑通第一个实验
 
-# 6. 探测环境并跑单会话协议冒烟
+```bash
+# 1. 文档与骨架校验（零依赖；新鲜 clone / CI 场景带 CI=1）
+CI=1 python3 tests/check_docs.py
+
+# 2. 打印真实环境指纹
 .venv/bin/warp-gauge probe
+
+# 3. 对 Attention 跑一轮完整正确性门禁 + 计时
 .venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs
+```
 
-# 7. 对刚生成的 timing run 记录一条 timeline 诊断（替换 <run_id>）
-.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool cuda_events
+`run` 会先执行完整正确性门禁，通过后按固定协议计时，并输出 `run_id`、`record_hash`、样本数 / 轮数、中位与 p95 延迟；数据写入 `tmp/runs`。单会话结果只证明协议链路，不构成跨机稳定性结论。
 
-# 8. 只读 API（127.0.0.1:8000）
+### 打开可视化界面
+
+```bash
+# 终端 1：启动只读 API（默认 http://127.0.0.1:8000）
 .venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000
 
-# 9. 候选 → 人工闸门 → 隔离构建 → 只测量该构建
-.venv/bin/warp-gauge candidate submit --file <candidate.json> --data tmp/runs
-.venv/bin/warp-gauge candidate decide --candidate-id <id> --decision approved --by <name> --data tmp/runs
-.venv/bin/warp-gauge build --candidate-id <id> --data tmp/runs
-.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs --build-artifact <build_id>
+# 终端 2：启动前端开发服务器（Vite 代理全部只读路由）
+npm --prefix web run dev -- --host 127.0.0.1
+```
 
-# 10. 本地 CUDA 算子（隔离 CUDA >=12.8 工具链；候选默认 private）
-export WARP_GAUGE_CUDA_HOME=/path/to/cuda-12.8-prefix  # 需含 bin/nvcc 且支持 compute_120
+浏览器打开 `http://127.0.0.1:5173`，即可查看图表、组件覆盖地图、诊断区、候选与构建详情，并导出公开 SVG / HTML 报告。
+
+> 本地 CUDA 候选默认 `visibility=private`。需要在本地查看私有记录时，在 API 查询显式带 `include_private=true`；公开导出与公开报告仍会自动过滤 private / closed。
+
+### 跑测试
+
+```bash
+.venv/bin/python -m pytest tests/ -q
+.venv/bin/python -m pytest --cov=warp_gauge --cov-report=term-missing tests/ -q
+
+npm --prefix web test
+npm --prefix web run build
+```
+
+## 典型工作流
+
+### 1. 直接测量一个组件
+
+```text
+recipe（组件 + shape + dtype + 协议）
+        │
+        ▼
+正确性门禁（shape 矩阵 × 6 分布 × 声明支持的 dtype）
+        │ passed
+        ▼
+固定协议计时（25 warmup + 100 样本 × 5 轮，顺序轮换）
+        │
+        ▼
+RunRecord / ViewMetric → ChartSpec → 只读 API → 前端图表 / 导出
+```
+
+```bash
+.venv/bin/warp-gauge run --recipe recipes/gemm_smoke.json --data tmp/runs
+.venv/bin/warp-gauge run --recipe recipes/activation_smoke.json --data tmp/runs
+```
+
+配方都在 `recipes/` 下，覆盖 Attention、GEMM、激活、Norm、RoPE、融合 GEMM、采样 v1/v2、KV cache、量化、MoE，以及本地 CUDA 和 fp16/bf16 对比配方。`--no-gate` 会被直接拒绝，正确性门禁不可跳过。
+
+### 2. 接入候选实现：提交 → 人工闸门 → 隔离构建 → 测量
+
+```text
+candidate submit → candidate decide（人工 approved / rejected）
+        → build（固定 commit 快照 + 产物 hash + builder digest）
+        → run --build-artifact（再次过门禁）→ 计时入库
+```
+
+```bash
+# 提交候选卡（来源、固定 commit、许可、dtype/shape 约束、声称值等）
+.venv/bin/warp-gauge candidate submit --file <candidate.json> --data tmp/runs
+
+# 人工闸门：只有最新决定为 approved 才能构建；拒绝必须写原因
+.venv/bin/warp-gauge candidate decide --candidate-id <id> --decision approved --by <name> --data tmp/runs
+
+# 隔离构建（外部 GitHub 固定 commit、本地 CUDA 源码 / 二进制均走此入口）
+.venv/bin/warp-gauge build --candidate-id <id> --data tmp/runs
+
+# 只测量该构建产物的最终 manifest
+.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs --build-artifact <build_id>
+```
+
+- 外部固定 commit 源支持 GitHub tarball / 声明文件列表快照；构建不在候选仓库执行上游脚本。
+- 作者声称值只保存在候选卡中并强制标 `unreproduced`，不会进入结论或排名。
+- 私有 / 闭源候选默认不进入公开列表、公开导出与公开检索。
+
+### 3. 诊断一次慢运行
+
+```bash
+# 先用 run 取到可成功的 timing run_id，再对父记录做诊断
+.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json \
+  --data tmp/runs --parent-run <run_id> --tool cuda_events
+
+# nsys / ncu 自动调用与解析；缺失 / 权限不足 / 超时保留 not_available + reason
+.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json \
+  --data tmp/runs --parent-run <run_id> --tool nsys
+.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json \
+  --data tmp/runs --parent-run <run_id> --tool ncu
+```
+
+诊断会写入独立的 `timeline` / `profiling` RunRecord、`DiagnosticReport` / `RuleHit` 及 `timeline.json` / `profile.json` 证据，不改写父时序记录。在页面「诊断与引导」中可查看规则命中、证据引用与复测图入口。
+
+### 4. 本地 CUDA 算子
+
+```bash
+# 指向隔离的 CUDA ≥12.8 前缀（含 bin/nvcc 且支持 compute_120）
+export WARP_GAUGE_CUDA_HOME=/path/to/cuda-12.8-prefix
+
 .venv/bin/warp-gauge candidate submit --file examples/local_cuda/silu_candidate.json --data tmp/runs
 .venv/bin/warp-gauge candidate decide --candidate-id <id> --decision approved --by <name> --data tmp/runs
 .venv/bin/warp-gauge build --candidate-id <id> --data tmp/runs
 .venv/bin/warp-gauge run --recipe recipes/activation_smoke.json --data tmp/runs --build-artifact <build_id>
-# 预编译 .so：在候选 extensions.local_cuda 中设 mode=binary、binary_path、可选 binary_sha256
-# FlashAttention forward-only 受控准备与验证（bf16，首次编译约数分钟）：
-python examples/local_cuda/prepare_flash_attention_forward.py <flash_attn-2.8.3.post2.tar.gz> tmp/stage9-runs/flash-forward-src
-.venv/bin/warp-gauge candidate submit --file examples/local_cuda/flash_attention_forward_candidate.json --data tmp/runs
 ```
 
-前端（确保 `node --version` 为 20.x）：
+- `examples/local_cuda/` 提供 `silu.cu` / `gemm.cu`、对应候选卡与 FlashAttention forward-only 受控准备脚本。
+- 预编译 `.so` 模式：候选 `extensions.local_cuda.mode=binary`，填写 `binary_path`（可选 `binary_sha256`）；`build` 会做 hash / ELF / `PyInit_*` / 加载冒烟校验，并标注 `reproducibility=binary_only_weaker`。
+- FlashAttention 受控构建前先运行：
 
 ```bash
-npm --prefix web ci
-npm --prefix web test
+python examples/local_cuda/prepare_flash_attention_forward.py \
+  <flash_attn-2.8.3.post2.tar.gz> tmp/stage9-runs/flash-forward-src
+```
+
+## 代表性实测结果
+
+以下数字来自仓库内真实 `RunRecord` / `BuildArtifact` / `DiagnosticReport`（RTX 5060 Laptop 8GB，除非另有说明）。**除多会话稳定性实验外，其余均为单会话协议冒烟，不构成跨机排名或跨组件排名。**
+
+| 场景 | 实现 | 结果 | 备注 |
+|---|---|---|---|
+| Attention 多会话稳定性 | SDPA / Triton | 4 会话 / 2 日期；`stability_metric=available`，排序反转率 0.0，Spearman/Kendall 1.0 | 会话轮中位 Triton 约 0.087–0.089 ms，SDPA 约 0.151–0.193 ms；仅单机证据 |
+| GEMM（`gemm_base`，fp32） | `triton_gemm@1` 构建产物 | 中位 0.062672 ms，p95 0.084816 ms | 500 样本 / 5 轮；构建 `d130187a…` |
+| GEMM 同版本基线对比（`gemm_base`） | Triton / cuBLAS / CUTLASS | fp32：0.060192 / 0.047120 ms；fp16：0.035552 / 0.024800 / 0.101920 ms | CUTLASS 走 CuTe DSL 包装层，含布局搬运与 clone 开销，仅分列比较 |
+| 本地 CUDA 示例 | SiLU 源码 / 二进制、GEMM 示例 | 0.011664 / 0.037488 / 0.011136 ms | 二进制复用同一 `.so`，`binary_only_weaker`，不与源码模式合并排名 |
+| FlashAttention 受控版 | `local_cuda@1`（forward-only，bf16） | 中位 0.019952 ms，p95 0.056371 ms | fp16 在 `mha_base / large_magnitude` 门禁失败（`max_abs_diff=0.0078125`），未放宽容差 |
+| 内存与精度组 | KV cache / 量化 / MoE | 0.090240 / 0.276960 / 0.238608 ms | 三组件各 500 样本 / 5 轮，均经人工闸门与隔离构建 |
+| 采样 | sampling v2 / sampling v1 回归 | 0.049888 / 0.026736 ms | v2 使用 seed 确定性 uniforms 与逆 CDF one-hot |
+
+完整命令、`run_id`、`record_hash`、构建 ID 与失败证据见 [`docs/记录/数据源手册.md`](docs/记录/数据源手册.md)；阶段验收报告见 [`docs/记录/验收报告/`](docs/记录/验收报告/README.md)。
+
+## 诊断与规则
+
+诊断工具与规则库内置在平台中，页面按命中规则给出「建议观察哪些计数器、下一步怎么排查、去哪张复测图确认」的引导：
+
+| 规则 ID | 工具 | 命中条件 |
+|---|---|---|
+| `kernel_time_share` | `cuda_events` / `nsys` | `kernel_time_share < 0.95` |
+| `launch_overhead` | `cuda_events` / `nsys` | `launch_overhead_ms_per_iteration > 0.005 ms` |
+| `sm_throughput` | `ncu` | Compute (SM) throughput < 60% |
+| `memory_throughput` | `ncu` | Memory throughput < 60% |
+| `achieved_occupancy` | `ncu` | Achieved occupancy < 30% |
+
+- `diagnose` 支持 `--tool cuda_events|nsys|ncu`，也支持 `--iterations` / `--warmup` 控制时间线采样窗口。
+- 工具缺失、权限不足（如 `ERR_NVGPUCTRPERM`）、超时或解析失败不会伪造成功，而是保留 `not_available + reason` 与失败记录。
+- `nsys` 使用 `cudaProfilerApi` 精确捕获计时窗口；`ncu` 使用 `--profile-from-start off --launch-count 1 --set basic --csv` 只采目标 kernel。
+- 剖析数字只进入诊断区；不与 timing 验收结果混算，也不进入对比图排名。
+
+## 可视化与只读 API
+
+前端位于 `web/`（React 18 + Vite 5 + TypeScript 5.5 + Vitest 2 + Playwright 1.52），核心页面能力：
+
+- **组件覆盖地图**：按组件展示覆盖 / 仅失败 / 未运行、实现数、成功 / 失败记录与可见性；点击卡片切换组件。
+- **六类图表**：速度 × 正确性 Pareto、逐实现指标对比、shape × dtype 热力、测量血缘、趋势稳定性与离散度、Roofline；每张图绑定问句、显示测量条件水印与失败点；缺数据时显式 `not_available / insufficient + reason`。
+- **交互下钻**：Pareto 点 / 对比条 / 热力单元格可点击或键盘选中查看详情、来源记录与复测图；失败记录可联动诊断筛选。
+- **候选与构建**：展示来源、许可、固定 commit、可见性、闸门状态与拒绝原因、构建元数据（含本地 CUDA mode / binding / nvcc / source hash 等），并可只读查看 / 下载 `build.log`。
+- **导出**：单图 SVG、公开 HTML 可引用报告；公开导出过滤 private / closed 内容，不含私有构建日志或源码。
+- **体验**：深浅色主题、响应式布局、移动端图表内部横向滚动、可访问焦点与减少动效偏好。
+
+只读 API（由 `warp-gauge serve` 提供）：
+
+| 端点 | 说明 |
+|---|---|
+| `GET /health` | 健康检查 |
+| `GET /environment` | 环境指纹 |
+| `GET /runs` / `GET /runs/{run_id}` | 运行记录列表 / 单项 |
+| `GET /views` | ViewMetric 派生指标 |
+| `GET /charts` / `GET /charts/{chart_id}` | ChartSpec 图表（支持 `component` 过滤） |
+| `GET /diagnosis` / `GET /diagnosis/{diag_id}` | 诊断报告（支持 `run_id` / `impl_id` / `rule_id` 过滤） |
+| `GET /coverage` | 组件覆盖地图 |
+| `GET /candidates` / `GET /candidates/{candidate_id}` | 候选卡与闸门状态 |
+| `GET /builds` / `GET /builds/{build_artifact_id}` | 构建产物 |
+| `GET /builds/{build_artifact_id}/log` | 构建日志只读查看 / 下载（最多返回前 200,000 字符；私有需 `include_private=true`） |
+| `GET /manifests` / `GET /manifests/{impl_id}` | ImplementationManifest |
+
+所有端点仅支持 `GET`；私有实现默认按可见性过滤，显式 `include_private=true` 才可见。
+
+## 架构与核心不变量
+
+```text
+warp-gauge/
+├── src/warp_gauge/          # Python 核心：契约 / 门禁 / 测量 / 记录 / 视图 / 分析 / API / CLI
+│   ├── adapters/            # Triton / cuBLAS / 本地 CUDA 等适配器
+│   ├── correctness.py       # 参考对比、容差、分布、确定性、捷径检测
+│   ├── measure.py           # 固定测量协议与采样
+│   ├── records.py           # append-only RunRecord / ArtifactRef / 血缘
+│   ├── charts.py            # ChartSpec 与六类图表派生
+│   ├── diagnosis.py         # cuda_events / nsys / ncu 采集解析与规则库
+│   ├── retrieval.py         # 候选 / 闸门 / 隔离构建 / 外部与本地 CUDA 构建
+│   └── local_cuda.py        # 本地 CUDA 源码受控构建与二进制注册
+├── web/                     # React + Vite + TypeScript 可视化前端
+│   └── e2e/                 # Playwright 浏览器级测试与视觉回归基线
+├── recipes/                 # 可复现实验配方（组件 / shape / dtype / 协议 / 适配器）
+├── examples/local_cuda/     # 本地 CUDA 示例与 FlashAttention 受控构建脚本
+├── tests/                   # pytest 测试与零依赖文档校验
+└── docs/                    # 需求 / 设计 / 状态 / 数据源 / 验收报告 / 指南
+```
+
+核心不变量：
+
+1. **正确性门禁不可跳过**：`--no-gate` 在命令分发前被拒绝；未声明 dtype / shape 记 `skipped + reason`，不算通过。
+2. **记录不可变**：`RunRecord` append-only；`ViewMetric`、`ChartSpec`、`DiagnosticReport` 由记录派生，不回写原始记录。
+3. **测试与分析分离**：timing / timeline / profiling 三类运行分列，剖析数字不进入验收对比表。
+4. **可见性隔离**：private / closed 默认不进公开列表、公开导出与公开报告；本地 CUDA 候选默认 `private`。
+5. **失败可见**：失败 / 中断 / 拒绝 / `skipped` / `not_available` 均保留记录与原因，不伪造成功、不静默丢弃。
+6. **声称值不是结论**：作者 / 公开资料性能数字只作候选卡元数据并强制 `unreproduced`。
+7. **人工闸门**：候选必须由人 `approved`（拒绝写原因）；不自动批准、不自动合并排名。
+
+## 接入新算子
+
+接入一个实现的基本形态是：
+
+```text
+一个实现 = 一份 ImplementationManifest + 一份构建描述 + 一组冒烟输入 + 一个适配器入口
+```
+
+- **本地 CUDA C++ 源码**：在候选卡 `extensions.local_cuda` 中声明 `mode=source`、`component/call_style`（首批支持 `attention` / `gemm` / `activation`）、源码文件 / 包含目录、`binding_mode` 等；平台只执行固定 `nvcc` 编译模板，不执行上游 `setup.py` 或 shell 脚本。
+- **本地预编译 `.so`**：`mode=binary` + `binary_path`（可选 `binary_sha256`）；平台做哈希、ELF、`PyInit_*`、加载与冒烟校验。
+- **外部固定 commit 源**：支持 GitHub tarball 或 `github_files` 按文件快照；只加载声明的 Python 入口计时，不执行外部构建脚本。
+- **内置适配器**：在 `src/warp_gauge/adapters/` 增加适配器，并注册 manifest / invoke / 构建验证器；新组件需补齐组件枚举、参考实现、shape 矩阵、容差、协议与冒烟配方。
+
+详细字段与扩展契约见 [`docs/设计方案.md`](docs/设计方案.md) §3 / §7，示例见 [`examples/local_cuda/`](examples/local_cuda/)。
+
+## 开发与测试
+
+```bash
+# 文档校验（零依赖；CI 模式跳过两个未入库负责人输入件）
+CI=1 python3 tests/check_docs.py
+python3 tests/check_docs.py               # 负责人本地完整校验（需两个未入库输入件存在）
+
+# Python 测试
+.venv/bin/python -m pytest tests/ -q
+.venv/bin/python -m pytest tests/test_docs.py -q
+.venv/bin/python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q
+.venv/bin/python -m pytest --cov=warp_gauge --cov-report=term-missing tests/ -q
+
+# 前端测试 / 构建 / 开发
+npm --prefix web test                    # vitest run（19 项）
 npm --prefix web run coverage
-npm --prefix web run build
+npm --prefix web run build               # tsc --noEmit && vite build
 npm --prefix web run dev -- --host 127.0.0.1
-# 浏览器级 E2E（Playwright 1.52.0；需 Chromium：npx playwright install chromium，或用 WG_CHROMIUM_PATH 指定；
-# 脚本自动拉起 serve 8000 + Vite 5173；默认真实证据 tmp/stage9-runs/local-data，可用 WG_E2E_DATA 覆盖）
+
+# 浏览器级 E2E（Playwright 1.52.0；先准备 Chromium）
 npm --prefix web run test:e2e
 ```
 
-负责人本地完整文档校验使用不带 `CI=1` 的 `python tests/check_docs.py`，要求两个未入库输入件存在；CI 模式显式跳过输入件，不替代本地完整校验。
+- **E2E 环境**：脚本自动拉起 / 关闭 `warp-gauge serve`（8000）与 Vite dev（5173），默认真实证据目录 `tmp/stage9-runs/local-data`；可用 `WG_E2E_DATA` 指定其他数据目录，`WG_CHROMIUM_PATH` 指定浏览器，`WG_BROWSER_LIBS` 注入运行库，`WG_UPDATE_BASELINES=1` 更新视觉基线（需人工核对截图）。
+- **CI**：`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，使用 Python 3.11 执行 `CI=1 python tests/check_docs.py` 与 `CI=1 python -m pytest tests/ -q`，不安装 GPU 依赖。
+- 本机默认 Node 版本可能偏低（实测阶段 10 E2E 在 Node 18.19.1 下通过），正式前端开发建议切换到 Node 20 LTS。
 
-## 跑真实实验
+## 边界与已知限制
 
-```bash
-.venv/bin/warp-gauge probe
-.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs
-.venv/bin/warp-gauge run --recipe recipes/gemm_smoke.json --data tmp/runs
-.venv/bin/warp-gauge run --recipe recipes/activation_smoke.json --data tmp/runs
-.venv/bin/warp-gauge run --recipe recipes/norm_smoke.json --data tmp/runs
-.venv/bin/warp-gauge run --recipe recipes/rope_smoke.json --data tmp/runs
-.venv/bin/warp-gauge run --recipe recipes/fused_gemm_smoke.json --data tmp/runs
-.venv/bin/warp-gauge run --recipe recipes/sampling_smoke.json --data tmp/runs
-.venv/bin/warp-gauge run --recipe recipes/sampling_v2_smoke.json --data tmp/runs
-.venv/bin/warp-gauge run --recipe recipes/kv_cache_smoke.json --data tmp/runs
-.venv/bin/warp-gauge run --recipe recipes/quantization_smoke.json --data tmp/runs
-.venv/bin/warp-gauge run --recipe recipes/moe_smoke.json --data tmp/runs
-```
+**不做的事**
 
-`run` 先跑完整正确性门禁（组件 shape 矩阵 × 6 分布 × manifest 声明支持的 dtype；未声明的 dtype / `shape_constraints` 外 shape 记 `skipped + reason`），仅对通过候选执行对应固定协议（`attention_warm_v1` / `gemm_warm_v1` / `activation_warm_v1` / `norm_warm_v1` / `rope_warm_v1` / `fused_gemm_warm_v1` / `sampling_warm_v1` / `sampling_v2_warm_v1` / `kv_cache_warm_v1` / `quant_gemm_warm_v1` / `moe_warm_v1`；25 warmup + 100 样本 × 5 轮，顺序轮换），输出 `run_id` / `record_hash` / 样本数与中位延迟，并写入 append-only RunRecord。GEMM / 融合 GEMM / 量化 / MoE 门禁按矩阵级容差比较，`gemm_max / boundary_values` 在 fp16 下因参考输出溢出记 `skipped + reason`；KV cache 为 out-of-place 连续追加（不修改输入 cache）；量化参考为 INT8 对称 per-tensor 动态 W8A8 量化数学参考（非未量化 fp32 GEMM）；MoE 为 top-k 路由 + 专家加权累加（无容量丢弃，并列按专家索引升序）；采样 v1 为确定性过滤分布；采样 v2 由 seed 确定性生成 uniforms 作为输入进入 input trace，参考与 Triton 对同一 `logits + uniforms` 做确定性逆 CDF one-hot 采样。
-
-外部固定 commit 候选示例（需先 `candidate submit` → 人工 `candidate decide --decision approved` → `build`；网络需可访问 `api.github.com`）：
-
-```bash
-# 用已有构建产物测量（例如 CUTLASS 基线构建 id）
-.venv/bin/warp-gauge run --recipe recipes/gemm_fp16_smoke.json --data tmp/stage6-runs/data --build-artifact <build_id>
-```
-
-## 实测结果
-
-| 实现 | 指标 | 边界 |
-|---|---|---|
-| `sdpa_math_wrapper@1` | 0.1552 ms 轮中位 | RTX 5060 8GB · `mha_base` · fp32 · normal · 单会话 5 轮 × 100 样本 |
-| `triton_attention_fwd@1` | 0.0889 ms 轮中位 | 同上 |
-
-> 单会话只证明协议链路，不声称跨日稳定复现、排序稳定性或跨机排名；失败 / 中断记录保留且可见。
-
-阶段 2 追加 4 个真实会话（覆盖 2 个日期，每会话每实现 500 样本 / 5 轮）：
-
-| 会话 | SDPA 轮中位 | Triton 轮中位 |
-|---|---:|---:|
-| 2026-12-11T15:53:06.098Z | 0.189344 ms | 0.088688 ms |
-| 2026-12-11T15:53:10.363Z | 0.157616 ms | 0.088976 ms |
-| 2026-12-11T15:53:14.552Z | 0.150896 ms | 0.089168 ms |
-| 2026-12-12T10:32:19.992Z | 0.192592 ms | 0.087312 ms |
-
-> 4 会话 / 2 日期，`stability_metric` 为 `available`：排序反转率 0.0、Spearman / Kendall 1.0；SDPA 会话 CI `[0.151232, 0.199712]`，Triton 会话 CI `[0.088560, 0.089744]`。仍只代表当前单机 4 会话，不构成跨机排名。
-
-阶段 5 GEMM 候选（方案 A，2026-12-13，单会话协议冒烟）：
-
-| 候选 | 构建 | 运行 | 结果 |
-|---|---|---|---|
-| `triton_gemm@1` @ `534fc6b` | `d130187a…`（`built`） | `run_id=01a26dec…` / `record_hash=7136e86d…` | 500 样本 / 5 轮，中位 `0.062672 ms`，p95 `0.084816 ms` |
-
-> 单会话只证明 GEMM 门禁 → 构建 → 计时链路，不声称跨会话 / 跨机稳定性；`gemm_max / boundary_values` 的 fp16 参考溢出记 `skipped + reason`，不算通过。
-
-阶段 8 采样 v2（2026-12-15，单会话协议冒烟，500 样本 / 5 轮）：
-
-| 实现 | 协议 | 结果 |
-|---|---|---|
-| `triton_sampling_v2@1`（`sampling_v2`，fp32 `sample_v2_mixed`） | `sampling_v2_warm_v1` | 中位 `0.049888 ms`、p95 `0.072330 ms` |
-| `triton_sampling@1`（`sampling` v1 回归，fp32 `sample_mixed`） | `sampling_warm_v1` | 中位 `0.026736 ms`、p95 `0.057262 ms` |
-
-> 采样 v2 全矩阵 × 三档 dtype × 六分布门禁 `passed`；单会话只证明组件链路，不声称跨会话 / 跨机稳定性；不跨组件合并排名；证据见 `docs/记录/数据源手册.md` §3.8。
-
-阶段 7 内存与精度组（2026-12-15，单会话协议冒烟，构建产物测量，500 样本 / 5 轮）：
-
-| 组件 | 候选 / 协议 | 构建 | 结果 |
-|---|---|---|---|
-| KV cache | `triton_kv_cache@1` / `kv_cache_warm_v1` | `235ec683…`（built） | 中位 `0.090240 ms`、p95 `0.125043 ms` |
-| 量化 | `triton_quant_gemm@1` / `quant_gemm_warm_v1` | `79f279f7…`（built） | 中位 `0.276960 ms`、p95 `0.356722 ms` |
-| MoE | `triton_moe@1` / `moe_warm_v1` | `0857353a…`（built） | 中位 `0.238608 ms`、p95 `0.273050 ms` |
-
-> 三个本地 Triton 候选均经负责人人工闸门 `approved` 后隔离构建；单会话只证明组件链路，不声称跨会话 / 跨机稳定性；不跨组件合并排名；证据见 `docs/记录/数据源手册.md` §3.7。
-
-## 诊断归因
-
-诊断运行与 timing 运行分列：`diagnose` 以一条成功的 timing RunRecord 为父记录，写入新的 `timeline` / `profiling` RunRecord、`diagnostics.jsonl` 中的 `DiagnosticReport` / `RuleHit`，以及 `runs/<run_id>/timeline.json`（`cuda_events` / `nsys`）或 `profile.json`（`ncu`）证据；不改写父记录，剖析数字不进入验收对比表。
-
-```bash
-# 先取 timing run 的 run_id，再记录诊断
-.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool cuda_events
-# 自动调用 / 解析 Nsight（PATH 或 ~/.local/bin）；失败 / 权限 / 超时保留 not_available + reason
-.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool nsys
-.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --data tmp/runs --parent-run <run_id> --tool ncu
-```
-
-阶段 8 真实证据（2026-12-15，RTX 5060 Laptop 8GB，`mha_base` / fp32 / normal）：
-
-| 工具 | 状态 | 窗口 | 关键指标 | 规则命中 |
-|---|---|---|---|---|
-| `nsys` | `available` | 100 次，warmup 25（cudaProfilerApi 捕获） | `_attention_fwd` 100 次；`kernel_ms_total=5.294554`、`kernel_ms_median=0.052765`、`kernel_time_share=0.817034`、`launch_overhead_ms_per_iteration=0.011857` | `kernel_time_share`、`launch_overhead` 均 `matched` |
-| `ncu` | `available` | `--set basic`，`--profile-from-start off`，1 launch | `_attention_fwd` `duration_ms=0.122624`、Compute 14.55%、Memory 25.24%、Occupancy 8.33%、Registers 255、Shared 65536 B | `sm_throughput`、`memory_throughput`、`achieved_occupancy` 均 `matched` |
-
-> `nsys` 运行 `run_id=01a27a27-defd-7228-9b4b-fa578a0d6832`、`diag_id=d09a20299f3ec3ee…`；`ncu` 运行 `run_id=01a27a28-188d-7bb0-bfd5-ffcdb85c693d`、`diag_id=b89a6927bf21350a…`。规则阈值：`kernel_time_share < 0.95`、`launch_overhead_ms_per_iteration > 0.005 ms`、Nsight Compute 吞吐 / occupancy 低于 60% / 60% / 30% 命中；仅单机诊断，不构成跨机结论。`cuda_events` 行为保留（阶段 3 证据：`run_id=01a26a3b-399a-73e6-be0e-9b9fb42ee99a`，`kernel_time_share=0.8940`、`launch_overhead=0.018165 ms/iteration`）。
-
-## 候选与构建
-
-阶段 4 把候选接入做成可审计链路：`CandidateCard` 记录来源、固定 commit、许可、硬件、dtype 与声称值（强制标「未复现」）；`GateDecision` 记录人工 `approved` / `rejected`（拒绝写原因）；`build` 只接受 approved 候选，按固定 commit 取源码快照、记录产物 hash 与 builder digest，并在临时目录执行一次 kernel 验证；`run --build-artifact` 只测量该构建的最终 manifest，仍走完整正确性门禁。
-
-阶段 4 真实证据（2026-12-12，RTX 5060 Laptop 8GB）：
-
-| 候选 | 固定 commit | 闸门 | 结果 |
-|---|---|---|---|
-| FlashAttention | `b4a674a` | `rejected` | py311/cu128 `pip download --only-binary=:all: flash-attn==2.8.3.post2` 返回 `No matching distribution`；日志保留 |
-| 本地 Triton | `fc26be9` | `approved` | 构建 `34d9f5c5…`；`run_id=01a26afc-131d-7b3b-a53a-002f590f5804`，500 样本 / 5 轮，中位 0.08496 ms |
-
-> 构建成功不等于测量通过；候选 / 闸门 / 构建记录分列，作者声称值不进入结论。私有 / 闭源候选不进入公开检索与公开导出。
-
-## 面板 / 可视化
-
-阶段 2 前端位于 `web/`：读取 `/runs`、`/views`、`/charts`、`/diagnosis`、`/environment`、`/candidates`、`/builds`、`/coverage`，展示速度 × 正确性 Pareto、逐实现对比（IQR / 95% CI / 误差棒）、shape×dtype 热力、测量血缘、趋势稳定性；每图绑定问句、显示测量条件水印与失败点，可导出单图 SVG（公开导出过滤 private / closed）。roofline 在峰值带宽未获得时显示 `not_available + reason`，不编造 SOL。
-
-阶段 9 UI 门面强化（2026-12-16）：新增组件覆盖地图（覆盖 / 仅失败 / 未运行、实现数、成功 / 失败记录，点击切换组件）、顶部 KPI 概览与分区导航、诊断规则指引（命中规则时给出建议观察计数器 / 排查下一步 / 复测图）、候选声称值 `unreproduced` 展示与本地 CUDA 构建元数据、公开 HTML 可引用报告导出（从公开 API 生成，过滤 private / closed）、深浅色主题切换、响应式与可访问性样式；图表继续保留水印、失败点与单图 SVG 导出。阶段 9 前端 18 项 vitest（新增报告构建 / 覆盖地图 / 规则引导 / 本地 CUDA 展示）。
-
-阶段 10 UI 门面完善与交互体验收口（2026-12-17）：真实浏览器审视与修复；规则引导增加复测图锚点（`#chart-*`），图表 Pareto 点 / 对比条 / 热力单元格可点击或键盘选中查看详情与来源记录，失败记录联动诊断筛选；候选 / 构建 / 本地 CUDA 结构化元数据展示；构建卡新增只读「查看构建日志 / 下载 build.log」（`GET /builds/{id}/log`，private / closed 默认过滤）；新增 Playwright 浏览器级 E2E（10 张截图视觉回归基线、3 个下载断言、桌面/移动与深浅色、空态/错误态/失败态）；移动端图表内部可横向滚动保证可读性；前端 vitest 19 项。
-
-阶段 3 诊断区读取 `/diagnosis`：展示工具、窗口、规则命中、证据引用与归因文本；工具缺失显示 `not_available + reason`，没有诊断记录显示 `not_run`；从血缘图和运行表的「下钻」按 `run_id` 过滤。timeline / profiling 数字只在诊断区展示，不进入验收对比图。
-
-阶段 4 候选区读取 `/candidates`、`/builds`：展示来源、许可、固定 commit、可见性、闸门状态与拒绝原因、构建状态与原因；`not_run` / `rejected` / `skipped` 空态可见。候选区不进入 SVG 导出。
-
-## 加一个方法 / 扩展
-
-目标契约（阶段 1 已实现最小版本）：**一个实现 = 一份 `ImplementationManifest` + 一份构建描述 + 一组冒烟输入 + 一个适配器入口**，不改核心代码即可接入。字段见 `docs/设计方案.md` §3.1。
-
-## 命令速查
-
-| 目的 | 命令 |
-|---|---|
-| 文档校验（负责人本地完整） | `python tests/check_docs.py` |
-| 文档校验（新鲜 clone / CI） | `CI=1 python tests/check_docs.py` |
-| 全部测试 | `.venv/bin/python -m pytest tests/ -q` |
-| Python 覆盖率 | `.venv/bin/python -m pytest --cov=warp_gauge --cov-report=term-missing tests/ -q` |
-| 单测单个文件 | `.venv/bin/python -m pytest tests/test_docs.py -q` |
-| 单测单个用例 | `.venv/bin/python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q` |
-| 环境探测 | `.venv/bin/warp-gauge probe` |
-| 单会话真实运行 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json` / `recipes/gemm_smoke.json`；组件：`recipes/activation_smoke.json` / `norm_smoke.json` / `rope_smoke.json` / `fused_gemm_smoke.json` / `sampling_smoke.json` / `sampling_v2_smoke.json` / `kv_cache_smoke.json` / `quantization_smoke.json` / `moe_smoke.json` |
-| 诊断运行（timeline） | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --parent-run <run_id> --tool cuda_events` |
-| 诊断运行（Nsight 自动接入） | `.venv/bin/warp-gauge diagnose --recipe recipes/attention_smoke.json --parent-run <run_id> --tool nsys` / `--tool ncu` |
-| 提交候选卡 | `.venv/bin/warp-gauge candidate submit --file <candidate.json> --data tmp/runs` |
-| 记录闸门决定 | `.venv/bin/warp-gauge candidate decide --candidate-id <id> --decision approved --by <name> --data tmp/runs`（`rejected` 加 `--reason`） |
-| 隔离构建（仅 approved） | `.venv/bin/warp-gauge build --candidate-id <id> --data tmp/runs`（本地 CUDA 源码需 `WARP_GAUGE_CUDA_HOME=<cuda>=12.8`） |
-| 只测量构建产物 | `.venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs --build-artifact <build_id>`（FlashAttention forward-only 用 `recipes/attention_bf16_smoke.json`） |
-| 本地 CUDA 示例 | `candidate submit --file examples/local_cuda/silu_candidate.json` / `gemm_candidate.json`；运行 `--recipe recipes/activation_smoke.json` / `recipes/local_cuda_gemm_smoke.json` |
-| 本地 CUDA 二进制模式 | 候选 `extensions.local_cuda.mode=binary` + `binary_path`（可选 `binary_sha256`），`build` 校验 hash / ELF / PyInit / 冒烟 |
-| FlashAttention 受控准备 | `python examples/local_cuda/prepare_flash_attention_forward.py <flash_attn-2.8.3.post2.tar.gz> tmp/stage9-runs/flash-forward-src` |
-| 只读 API | `.venv/bin/warp-gauge serve --data tmp/runs` |
-| 候选 / 构建 API | `curl 'http://127.0.0.1:8000/candidates?include_private=true'` / `curl 'http://127.0.0.1:8000/builds?include_private=true'` |
-| 构建日志 API（只读） | `curl 'http://127.0.0.1:8000/builds/<build_id>/log?include_private=true'`（默认过滤 private / closed；不暴露源码 / 二进制） |
-| 图表 API | `curl 'http://127.0.0.1:8000/charts?include_private=true'`；按组件 `curl 'http://127.0.0.1:8000/charts?component=gemm&include_private=true'` |
-| 诊断 API | `curl 'http://127.0.0.1:8000/diagnosis?include_private=true&rule_id=launch_overhead'` |
-| 组件覆盖地图 API | `curl 'http://127.0.0.1:8000/coverage?include_private=true'`（只读派生；默认过滤 private / closed） |
-| 公开报告导出 | 前端顶部「导出公开报告（HTML）」；从公开 API 生成，含 run_id / record_hash / chart_id / 失败点 |
-| 前端测试 / 覆盖率 / 构建 | `npm --prefix web test` / `npm --prefix web run coverage` / `npm --prefix web run build` |
-| 浏览器级 E2E / 视觉回归 | `npm --prefix web run test:e2e`（默认真实证据 `tmp/stage9-runs/local-data`；`WG_UPDATE_BASELINES=1` 刷新 `web/e2e/baselines/`；`WG_E2E_DATA` 指定其他真实目录） |
-| 前端开发服务器 | `npm --prefix web run dev -- --host 127.0.0.1`（需先启动 `serve`） |
-| 阶段开工 | `/start` |
-| 阶段收尾 | `/end` |
-
-## 边界与不做项
-
-- 不做 LLM 自动生成 / 自动改写 kernel（已否决，见决策台账 D16）。
-- 不做多用户在线服务 / 云端 SaaS；首版是本地单机工具。
-- 不做模型训练 / 微调；测的是算子实现，不是模型质量。
-- 不集成来源不明的实现；公开实现须有名来源、固定 commit 与许可登记。
-- 不把作者声称的性能值写进结论；声称值只作候选卡元数据并标「未复现」。
-- 不自动批准候选；拒绝必须写原因，构建必须由人工闸门 `approved` 解锁。
+- 不做 LLM 自动生成 / 自动改写 kernel（决策台账 D16 已否决）。
+- 不做模型训练 / 微调，也不做多用户在线服务 / 云端 SaaS；当前是本地单机工具。
+- 不集成来源不明的实现；不自动批准候选；不把作者声称值写进结论。
 - 不伪造固定 commit、构建产物 hash、builder digest 或安装成功；构建成功不等于测量通过。
-- 不把 4 会话 / 2 日期包装成跨机稳定性；跨机排名仍需独立证据。
-- 采样 v1 仅做确定性 temperature / top-k / top-p 过滤与重归一化（无随机抽样、无 seed）；采样 v2 使用 seed 确定性 uniforms 进入 input trace，参考 / Triton 做确定性逆 CDF one-hot 采样（不采用不可复现随机门禁）；Gumbel-max、可配置 RNG 算法留待后续。
-- KV cache v1 仅 out-of-place 连续追加（不修改输入缓存）；paged / block-table / in-place 更新留待 v2。量化 v1 仅 INT8 对称 per-tensor 动态 W8A8；非对称 zero-point、per-channel / per-block scale、FP8、INT4 打包留待后续。MoE v1 为 top-k 路由 + 专家加权累加（无容量丢弃）；容量因子 / token drop / auxiliary loss 留待 v2。
-- 外部快照构建不执行外部仓库脚本；当前仅支持声明 Python 入口的加载与计时；本地 CUDA 源码构建只执行固定编译模板（不执行外部 `setup.py` / shell 脚本），系统 nvcc 12.4 不支持 sm_120，需隔离 CUDA >=12.8 工具链；CUTLASS C++ 构建未支持（基线走 CuTe DSL 4.9.0）。
-- 本地 CUDA 接入首批支持 `attention` / `gemm` / `activation` 调用约定；任意全新自定义算子需要用户提供 shape 规格与 PyTorch 参考实现契约，留待后续；二进制模式可复现性弱于源码模式（明确标注 `binary_only_weaker`）。
-- FlashAttention 仅以受控 forward-only head_dim 64 / bf16 构建通过门禁；fp16 在 `mha_base / large_magnitude` 门禁失败未放宽阈值；backward / dropout / alibi / softcap / local / 其他 head dim 未构建，完整工程构建仍属后续增强。
-- 私有源码不进检索回路、不进公开导出报告；本地 CUDA 候选默认 `visibility=private`；SVG 公开导出与公开 HTML 报告均过滤 private / closed。
-- 继续遗留（决策台账 D18 / 状态 §8 L12–L19，后期继续开发，不静默删除）：FlashAttention 完整能力（fp16 / backward / 其他 head dim）、N9 自动发现源、N8 同实现多版本 A/B 与迭代曲线、N5 高级剖析过滤/报告导入/源码级归因、N10 容器/精确锁版/归档模式/双语材料、浏览器级截图与视觉回归、峰值带宽 / 真实 Roofline 数据、任意全新自定义算子契约与 HIP/多硬件后端；L4 / L11 接受不关闭。
-- 默认零云端支出；确需云端 GPU 逐次向负责人申请；通信 / 多卡登记 L11 继续遗留，不伪造。
+- 不把单机多会话结果包装成跨机稳定性；也不跨组件合并排名。
+
+**当前已知边界**
+
+- **跨机稳定性**：目前仅有单机 4 会话 / 2 日期证据；跨机 / 更多会话尚未获得。
+- **FlashAttention**：仅支持受控 forward-only、head_dim ≤ 64、bf16 构建；fp16 在 `mha_base / large_magnitude` 门禁失败（未放宽容差）；backward / dropout / alibi / softcap / local / 其他 head dim 未构建。
+- **CUTLASS / CUDA 工具链**：C++ CUTLASS 工具链未支持（基线走 CuTe DSL `4.9.0`）；系统 `nvcc 12.4` 不支持 sm_120，本地 CUDA 源码构建需隔离 CUDA ≥ 12.8。
+- **组件范围**：KV cache v1 仅 out-of-place 连续追加；量化 v1 仅 INT8 对称 per-tensor 动态 W8A8；MoE v1 无容量丢弃；采样 v1 无随机抽样 / seed，v2 使用确定性逆 CDF one-hot（Gumbel-max / 可配置 RNG 未实现）。
+- **Roofline / SOL**：峰值带宽未实测，`peak_bandwidth` 为空时返回 `not_available + reason`，不编造 SOL。
+- **扩展后端**：本地 CUDA 首批仅支持 `attention` / `gemm` / `activation` 调用约定；任意全新自定义算子契约与 HIP / 多硬件后端尚未实现；通信 / 多卡因本地单卡无真实环境，登记遗留且不伪造。
+- **证据存储**：运行数据与浏览器证据默认位于被 git 忽略的 `tmp/`；仓库内保留截图基线 `web/e2e/baselines/` 与文档中的 ID / hash，清理或换机前请自行归档原始证据。
+
+**继续遗留（按 `docs/状态.md` §8 登记，不静默删除）**
+
+- L12 FlashAttention 完整能力；L13 N9 自动发现源（当前需手工提交候选）；L14 N8 同实现多版本 A/B 与迭代曲线；L15 N5 高级剖析（窗口过滤 / 报告导入导出 / 源码级归因）；L16 N10 容器 / 精确锁版 / 归档模式 / 双语材料；L18 峰值带宽与真实 Roofline；L19 自定义算子契约与 HIP / 多硬件；L20 UI 进一步优化（负责人 2026-12-17 反馈后期再优化）。
+- L4 `datasets/` 与 L11 通信 / 多卡为已确认「接受不关闭」项，详见 [`docs/状态.md`](docs/状态.md) §8。
+
+## 路线图
+
+**已完成**
+
+- 可信测量闭环：契约 / 正确性门禁 / 固定协议 / append-only RunRecord / ViewMetric / 稳定性分析 / ChartSpec / 只读 API / React 图表与 SVG 导出。
+- 组件覆盖：Attention、GEMM、融合 GEMM、Norm、RoPE、激活、采样 v1/v2、KV cache、量化、MoE。
+- 检索与构建闭环：候选卡、人工闸门、隔离构建、外部固定 commit 构建、cuBLAS / CUTLASS 基线、本地 CUDA 源码与二进制接入。
+- 诊断链路：`cuda_events`、`nsys` / `ncu` 自动采集解析、5 条规则与前端规则引导。
+- UI 收口：设计系统、覆盖地图、公开报告、交互下钻、构建日志只读查看 / 下载、Playwright E2E 与视觉回归基线。
+
+**后续按需**
+
+1. L20 UI 具体问题清单落地优化（负责人给出清单或新任务卡后推进）。
+2. L16 工程化与合规：容器 / digest、精确锁版、归档模式、中英双语材料。
+3. L13 自动发现源采集（arXiv / GitHub / Papers With Code / 厂商 release notes / 社区榜单 → 候选卡 → 人工闸门 → 实测入库）。
+4. L14 同实现多版本 A/B 回归与迭代曲线。
+5. L15 高级剖析、L18 峰值带宽 / Roofline、L19 自定义算子契约 / HIP、L12 完整 FlashAttention。
 
 ## 文档
 
-| 问题 | 文档 |
+| 想了解什么 | 去哪看 |
 |---|---|
-| 我要什么、哪些已拍板 | [`docs/参考/原始需求.md`](docs/参考/原始需求.md) |
-| 为什么这么定、代价、推翻判据 | [`docs/决策台账.md`](docs/决策台账.md) |
-| 系统长什么样、为什么 | [`docs/设计方案.md`](docs/设计方案.md) |
-| 怎么干活、红线、DoD、验收 | [`docs/执行手册.md`](docs/执行手册.md) |
-| 文档版本 ↔ tag | [`docs/文档维护日志.md`](docs/文档维护日志.md) |
-| 现在到哪、下一步 | [`docs/状态.md`](docs/状态.md) |
-| 在仓库里干活守什么 | [`CODEBUDDY.md`](CODEBUDDY.md) |
-| 人怎么参与、提交规范 | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
-| 变更记录 | [`CHANGELOG.md`](CHANGELOG.md) |
+| 大白话项目介绍、功能、工作流与使用说明 | [`docs/记录/通俗介绍与使用说明.md`](docs/记录/通俗介绍与使用说明.md) |
+| 原始需求与已拍板决策 | [`docs/参考/原始需求.md`](docs/参考/原始需求.md) |
+| 为什么这么定、代价与推翻判据 | [`docs/决策台账.md`](docs/决策台账.md) |
+| 系统设计、契约与模块地图 | [`docs/设计方案.md`](docs/设计方案.md) |
+| 开发流程、红线、DoD 与结项审查要求 | [`docs/执行手册.md`](docs/执行手册.md) |
+| 现在做到哪了、下一步与遗留项 | [`docs/状态.md`](docs/状态.md) |
+| 真实环境、运行证据与数据口径 | [`docs/记录/数据源手册.md`](docs/记录/数据源手册.md) |
+| 阶段验收报告与 L7 结项审查 | [`docs/记录/验收报告/README.md`](docs/记录/验收报告/README.md) / [`结项审查-2026-12-17.md`](docs/记录/验收报告/结项审查-2026-12-17.md) |
+| 功能总览 / 开发日志 / 经验固化 | [`docs/记录/功能总览.md`](docs/记录/功能总览.md) / [`开发日志`](docs/记录/开发日志.md) / [`经验固化`](docs/记录/经验固化.md) |
+| 版本变更记录 | [`CHANGELOG.md`](CHANGELOG.md) |
+| 贡献与提交规范 | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| 仓库内协作规约与常用命令 | [`CODEBUDDY.md`](CODEBUDDY.md) |
 
-## 许可证
+## 贡献
 
-[Apache-2.0](LICENSE)。
+欢迎提交 Issue 和 Pull Request：
+
+- **问题反馈**：请在 GitHub Issues 描述环境（GPU / SM / 驱动 / Python / PyTorch / Triton 版本）、复现命令、期望结果与实际结果；涉及算子数据请附 `run_id` 或错误摘要。
+- **参与开发**：先读 [`CONTRIBUTING.md`](CONTRIBUTING.md) 与 [`CODEBUDDY.md`](CODEBUDDY.md)。改动后至少跑通 `CI=1 python3 tests/check_docs.py`、相关 pytest 测试与前端 `npm --prefix web test` / `build`。
+- **提交纪律**：保持正确性门禁、append-only 记录、测试 / 分析分离、私有可见性过滤与失败保留等核心不变量；不编造命令、版本、指标或负责人确认；新增真实测量数据请同步证据与文档。
+- 当前仓库未设置外部社区群组；问题、建议与使用反馈统一通过 GitHub Issues 跟踪。
+
+## 许可证与声明
+
+- 本项目采用 [Apache License 2.0](LICENSE)。
+- **名称声明**：WarpGauge 与 `warpdotdev/Warp` 及 NVIDIA Warp / `warp-lang` 无关联。
+- 项目用于测量与比较多种开源实现与基线；被接入的第三方实现（如 PyTorch、Triton、FlashAttention、CUTLASS、VeOmni 等）仍遵循各自许可证，本仓库不重新分发其代码。
+- 感谢 PyTorch、Triton、FastAPI、React、Vite、TypeScript、Vitest、Playwright 等开源项目，以及所有参与讨论、验证与数据复核的人。
