@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { downloadSvg } from "./export";
@@ -32,7 +32,93 @@ function ticks(max: number, count = 4): number[] {
   return Array.from({ length: count + 1 }, (_, index) => (max * index) / count);
 }
 
-function FailureList({ points }: { points: FailurePoint[] }) {
+const RETEST_LINKS: Record<string, string[]> = {
+  pareto: ["comparison", "heatmap"],
+  comparison: ["pareto", "stability"],
+  heatmap: ["comparison", "pareto"],
+  stability: ["comparison", "stability"],
+};
+
+function retestLinksFor(chartType: string): Array<[string, string]> {
+  const labels: Record<string, string> = {
+    pareto: "速度 × 正确性 Pareto",
+    comparison: "逐实现对比",
+    heatmap: "shape × dtype 热力",
+    stability: "趋势稳定性",
+  };
+  const types = RETEST_LINKS[chartType] ?? ["comparison"];
+  return [
+    ["#rule-guide-panel", "查看规则引导"],
+    ...types.map((type): [string, string] => [
+      `#chart-${type}`,
+      labels[type] ?? type,
+    ]),
+  ];
+}
+
+function keySelect(event: { key: string }): boolean {
+  return event.key === "Enter" || event.key === " ";
+}
+
+function ChartSelection({
+  title,
+  items,
+  sourceHashes,
+  links,
+  onSelectRun,
+  runId,
+  testId,
+}: {
+  title: string;
+  items: Array<[string, string]>;
+  sourceHashes?: string[];
+  links: Array<[string, string]>;
+  onSelectRun?: (runId: string) => void;
+  runId?: string;
+  testId: string;
+}) {
+  return (
+    <div className="chart-selection" data-testid={testId}>
+      <strong>{title}</strong>
+      <dl className="selection-grid">
+        {items.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {sourceHashes && sourceHashes.length > 0 ? (
+        <p className="sub mono">来源记录：{sourceHashes.map(shortHash).join(", ")}</p>
+      ) : null}
+      <div className="selection-actions">
+        {runId && onSelectRun ? (
+          <button
+            type="button"
+            className="link-button"
+            data-testid="selection-diagnosis"
+            onClick={() => onSelectRun(runId)}
+          >
+            定位诊断
+          </button>
+        ) : null}
+        {links.map(([href, label]) => (
+          <a key={href} href={href} className="chip-link">
+            {label}
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FailureList({
+  points,
+  onSelectRun,
+}: {
+  points: FailurePoint[];
+  onSelectRun?: (runId: string) => void;
+}) {
   if (points.length === 0) {
     return null;
   }
@@ -46,6 +132,16 @@ function FailureList({ points }: { points: FailurePoint[] }) {
             <span className="bad">{point.status}</span>{" "}
             <span className="mono">{shortHash(point.record_hash)}</span>
             {point.error_summary ? ` · ${point.error_summary.message}` : ""}
+            {onSelectRun ? (
+              <button
+                type="button"
+                className="link-button failure-drill"
+                data-testid={`failure-select-${point.run_id}`}
+                onClick={() => onSelectRun(point.run_id)}
+              >
+                定位诊断
+              </button>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -58,11 +154,19 @@ type ChartCardProps = {
   svgRef: RefObject<SVGSVGElement | null>;
   exportName: string;
   children: ReactNode;
+  onSelectRun?: (runId: string) => void;
 };
 
-function ChartCard({ chart, svgRef, exportName, children }: ChartCardProps) {
+function ChartCard({
+  chart,
+  svgRef,
+  exportName,
+  children,
+  onSelectRun,
+}: ChartCardProps) {
   return (
     <article
+      id={`chart-${chart.chart_type}`}
       className={`chart-card chart-${chart.status}`}
       data-testid={`chart-${chart.chart_type}`}
       data-chart-id={chart.chart_id}
@@ -84,7 +188,7 @@ function ChartCard({ chart, svgRef, exportName, children }: ChartCardProps) {
         </p>
       ) : null}
       <div className="chart-body">{children}</div>
-      <FailureList points={chart.failure_points} />
+      <FailureList points={chart.failure_points} onSelectRun={onSelectRun} />
       <footer>
         <button
           type="button"
@@ -105,12 +209,20 @@ function ChartCard({ chart, svgRef, exportName, children }: ChartCardProps) {
   );
 }
 
-export function ParetoChart({ chart }: { chart: ChartSpec<ParetoData> }) {
+export function ParetoChart({
+  chart,
+  onSelectRun,
+}: {
+  chart: ChartSpec<ParetoData>;
+  onSelectRun?: (runId: string) => void;
+}) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const points = chart.data.points.filter(
     (point): point is ParetoPoint & { median_ms: number } =>
       point.median_ms !== null,
   );
+  const selected = points.find((point) => point.impl_id === selectedId) ?? null;
   const max = Math.max(1e-9, ...points.map((point) => point.median_ms)) * 1.15;
   const plotWidth = WIDTH - MARGIN.left - MARGIN.right;
   const plotHeight = HEIGHT - MARGIN.top - MARGIN.bottom;
@@ -122,7 +234,13 @@ export function ParetoChart({ chart }: { chart: ChartSpec<ParetoData> }) {
       chart={chart}
       svgRef={svgRef}
       exportName={`pareto-${chart.chart_id.slice(0, 8)}`}
+      onSelectRun={onSelectRun}
     >
+      <p className="chart-legend" data-testid="pareto-legend">
+        <span><i className="legend-dot point-good" />通过正确性</span>
+        <span><i className="legend-dot point-bad" />未通过</span>
+        <span>点击圆点查看记录与失败率</span>
+      </p>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
@@ -185,11 +303,30 @@ export function ParetoChart({ chart }: { chart: ChartSpec<ParetoData> }) {
           正确性
         </text>
         {points.map((point) => (
-          <g key={point.impl_id} data-visibility={point.visibility}>
+          <g
+            key={point.impl_id}
+            data-visibility={point.visibility}
+            className={`selectable${selectedId === point.impl_id ? " selected" : ""}`}
+            role="button"
+            tabIndex={0}
+            aria-label={`${point.adapter_version ?? shortHash(point.impl_id)} 中位延迟 ${formatMs(point.median_ms)}`}
+            onClick={() => setSelectedId(point.impl_id)}
+            onKeyDown={(event) => {
+              if (keySelect(event)) {
+                event.preventDefault();
+                setSelectedId(point.impl_id);
+              }
+            }}
+          >
+            <title>
+              {point.adapter_version ?? shortHash(point.impl_id)} · 中位{" "}
+              {formatMs(point.median_ms)} · 正确性 {point.correctness} · 失败率{" "}
+              {(point.failure_rate.rate * 100).toFixed(1)}% · {point.visibility}
+            </title>
             <circle
               cx={x(point.median_ms)}
               cy={y(point.correctness === "passed" ? 1 : 0)}
-              r={8}
+              r={selectedId === point.impl_id ? 10 : 8}
               className={point.correctness === "passed" ? "point-good" : "point-bad"}
             />
             <text
@@ -207,6 +344,23 @@ export function ParetoChart({ chart }: { chart: ChartSpec<ParetoData> }) {
           </text>
         ) : null}
       </svg>
+      {selected ? (
+        <ChartSelection
+          title={`选中实现：${selected.adapter_version ?? shortHash(selected.impl_id)}`}
+          items={[
+            ["中位延迟", formatMs(selected.median_ms)],
+            ["正确性", selected.correctness],
+            ["失败率", `${(selected.failure_rate.rate * 100).toFixed(1)}%（${selected.failure_rate.failed}/${selected.failure_rate.total}）`],
+            ["样本 / 轮数", `${selected.sample_count} / ${selected.round_count}`],
+            ["可见性", selected.visibility],
+            ["实现 ID", shortHash(selected.impl_id)],
+          ]}
+          sourceHashes={selected.source_record_hashes}
+          links={retestLinksFor("pareto")}
+          onSelectRun={onSelectRun}
+          testId="pareto-selection"
+        />
+      ) : null}
       <p className="note">
         只画通过正确性门禁的实现；失败记录在卡片底部保留，不进入延迟比较。
       </p>
@@ -214,9 +368,17 @@ export function ParetoChart({ chart }: { chart: ChartSpec<ParetoData> }) {
   );
 }
 
-export function ComparisonChart({ chart }: { chart: ChartSpec<ComparisonData> }) {
+export function ComparisonChart({
+  chart,
+  onSelectRun,
+}: {
+  chart: ChartSpec<ComparisonData>;
+  onSelectRun?: (runId: string) => void;
+}) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const series = chart.data.series;
+  const selected = series.find((item) => item.impl_id === selectedId) ?? null;
   const max =
     Math.max(
       1e-9,
@@ -227,14 +389,16 @@ export function ComparisonChart({ chart }: { chart: ChartSpec<ComparisonData> })
     ) * 1.15;
   const rowHeight = 44;
   const height = Math.max(180, series.length * rowHeight + 70);
-  const plotWidth = WIDTH - MARGIN.left - 120;
-  const x = (value: number) => MARGIN.left + (value / max) * plotWidth;
+  const left = 160;
+  const plotWidth = WIDTH - left - 120;
+  const x = (value: number) => left + (value / max) * plotWidth;
 
   return (
     <ChartCard
       chart={chart}
       svgRef={svgRef}
       exportName={`comparison-${chart.chart_id.slice(0, 8)}`}
+      onSelectRun={onSelectRun}
     >
       <svg
         ref={svgRef}
@@ -244,9 +408,9 @@ export function ComparisonChart({ chart }: { chart: ChartSpec<ComparisonData> })
       >
         <desc>{`chart ${chart.chart_id}; sources ${chart.source_record_hashes.join(",")}`}</desc>
         <line
-          x1={MARGIN.left}
+          x1={left}
           y1={16}
-          x2={MARGIN.left}
+          x2={left}
           y2={height - 34}
           className="axis-line"
         />
@@ -273,7 +437,27 @@ export function ComparisonChart({ chart }: { chart: ChartSpec<ComparisonData> })
           const top = 24 + index * rowHeight;
           const median = item.median_ms;
           return (
-            <g key={item.impl_id} data-visibility={item.visibility}>
+            <g
+              key={item.impl_id}
+              data-visibility={item.visibility}
+              className={`selectable${selectedId === item.impl_id ? " selected" : ""}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`${item.adapter_version ?? shortHash(item.impl_id)} ${formatMs(median)}`}
+              onClick={() => setSelectedId(item.impl_id)}
+              onKeyDown={(event) => {
+                if (keySelect(event)) {
+                  event.preventDefault();
+                  setSelectedId(item.impl_id);
+                }
+              }}
+            >
+              <title>
+                {item.adapter_version ?? shortHash(item.impl_id)} · 中位{" "}
+                {formatMs(median)} · 95% CI {formatCi(item.confidence_interval)} ·{" "}
+                {item.status}
+                {item.reason ? `: ${item.reason}` : ""}
+              </title>
               <text x={12} y={top + 12} className="point-label">
                 {item.adapter_version ?? shortHash(item.impl_id)}
               </text>
@@ -283,16 +467,16 @@ export function ComparisonChart({ chart }: { chart: ChartSpec<ComparisonData> })
               {median !== null ? (
                 <>
                   <rect
-                    x={MARGIN.left}
+                    x={left}
                     y={top}
-                    width={Math.max(1, x(median) - MARGIN.left)}
+                    width={Math.max(1, x(median) - left)}
                     height={20}
                     className="bar"
                   />
                   <text
                     x={x(median) + 6}
                     y={top + 15}
-                    className="point-label"
+                    className="point-label bar-label"
                   >
                     {formatMs(median)}
                   </text>
@@ -323,7 +507,7 @@ export function ComparisonChart({ chart }: { chart: ChartSpec<ComparisonData> })
                   </text>
                 </>
               ) : (
-                <text x={MARGIN.left} y={top + 15} className="bad">
+                <text x={left} y={top + 15} className="bad">
                   {item.status}: {item.reason}
                 </text>
               )}
@@ -336,16 +520,48 @@ export function ComparisonChart({ chart }: { chart: ChartSpec<ComparisonData> })
           </text>
         ) : null}
       </svg>
+      {selected ? (
+        <ChartSelection
+          title={`选中实现：${selected.adapter_version ?? shortHash(selected.impl_id)}`}
+          items={[
+            ["中位延迟", formatMs(selected.median_ms)],
+            ["95% CI", formatCi(selected.confidence_interval)],
+            [
+              "离散度 IQR/MAD",
+              selected.dispersion
+                ? `${selected.dispersion.iqr.toFixed(4)} / ${selected.dispersion.mad.toFixed(4)}`
+                : "—",
+            ],
+            ["状态", `${selected.status}${selected.reason ? ` · ${selected.reason}` : ""}`],
+            ["样本 / 轮数", `${selected.sample_count} / ${selected.round_count}`],
+            ["可见性", selected.visibility],
+          ]}
+          sourceHashes={selected.source_record_hashes}
+          links={retestLinksFor("comparison")}
+          onSelectRun={onSelectRun}
+          testId="comparison-selection"
+        />
+      ) : null}
       <p className="note">
-        误差棒为 95% CI；条形从 0 起，不截断坐标轴。缺失 CI 时留空，不用估算补齐。
+        误差棒为 95% CI；条形从 0 起，不截断坐标轴。缺失 CI 时留空，不用估算补齐。点击条形查看详情。
       </p>
     </ChartCard>
   );
 }
 
-export function HeatmapChart({ chart }: { chart: ChartSpec<HeatmapData> }) {
+export function HeatmapChart({
+  chart,
+  onSelectRun,
+}: {
+  chart: ChartSpec<HeatmapData>;
+  onSelectRun?: (runId: string) => void;
+}) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const { shape_ids: shapeIds, dtypes, cells } = chart.data;
+  const selected = cells.find(
+    (cell) => `${cell.shape_id}-${cell.dtype}` === selectedKey,
+  ) ?? null;
   const max = Math.max(1e-9, ...cells.map((cell) => cell.median_ms ?? 0));
   const cellWidth = 130;
   const cellHeight = 42;
@@ -359,6 +575,7 @@ export function HeatmapChart({ chart }: { chart: ChartSpec<HeatmapData> }) {
       chart={chart}
       svgRef={svgRef}
       exportName={`heatmap-${chart.chart_id.slice(0, 8)}`}
+      onSelectRun={onSelectRun}
     >
       <svg
         ref={svgRef}
@@ -406,7 +623,24 @@ export function HeatmapChart({ chart }: { chart: ChartSpec<HeatmapData> }) {
             <g
               key={`${cell.shape_id}-${cell.dtype}`}
               data-visibility={cell.visibility ?? "public"}
+              className={`selectable${selectedKey === `${cell.shape_id}-${cell.dtype}` ? " selected" : ""}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`${cell.shape_id} ${cell.dtype} ${cell.status} ${formatMs(cell.median_ms)}`}
+              onClick={() => setSelectedKey(`${cell.shape_id}-${cell.dtype}`)}
+              onKeyDown={(event) => {
+                if (keySelect(event)) {
+                  event.preventDefault();
+                  setSelectedKey(`${cell.shape_id}-${cell.dtype}`);
+                }
+              }}
             >
+              <title>
+                {cell.shape_id} / {cell.dtype} · {cell.status}
+                {cell.reason ? `: ${cell.reason}` : ""} · 中位{" "}
+                {formatMs(cell.median_ms)} · {cell.sample_count} samples ·{" "}
+                {cell.visibility ?? "public"}
+              </title>
               <rect
                 x={x}
                 y={y}
@@ -414,12 +648,9 @@ export function HeatmapChart({ chart }: { chart: ChartSpec<HeatmapData> }) {
                 height={cellHeight - 6}
                 rx={4}
                 fill={fill}
-              >
-                <title>
-                  {cell.status}
-                  {cell.reason ? `: ${cell.reason}` : ""}
-                </title>
-              </rect>
+                stroke={selectedKey === `${cell.shape_id}-${cell.dtype}` ? "var(--accent)" : "none"}
+                strokeWidth={selectedKey === `${cell.shape_id}-${cell.dtype}` ? 2 : 0}
+              />
               <text
                 x={x + (cellWidth - 6) / 2}
                 y={y + 18}
@@ -445,8 +676,24 @@ export function HeatmapChart({ chart }: { chart: ChartSpec<HeatmapData> }) {
           </text>
         ) : null}
       </svg>
+      {selected ? (
+        <ChartSelection
+          title={`选中单元格：${selected.shape_id} / ${selected.dtype}`}
+          items={[
+            ["状态", `${selected.status}${selected.reason ? ` · ${selected.reason}` : ""}`],
+            ["中位延迟", formatMs(selected.median_ms)],
+            ["样本数", String(selected.sample_count)],
+            ["实现", selected.impl_ids.map(shortHash).join(", ") || "—"],
+            ["可见性", selected.visibility ?? "public"],
+          ]}
+          sourceHashes={selected.source_record_hashes}
+          links={retestLinksFor("heatmap")}
+          onSelectRun={onSelectRun}
+          testId="heatmap-selection"
+        />
+      ) : null}
       <p className="note">
-        失败单元格保留并标注原因；不能因为配色或空值隐藏失败。
+        失败单元格保留并标注原因；不能因为配色或空值隐藏失败。点击单元格查看实现与来源记录。
       </p>
     </ChartCard>
   );
@@ -469,6 +716,7 @@ export function LineageChart({
       chart={chart}
       svgRef={svgRef}
       exportName={`lineage-${chart.chart_id.slice(0, 8)}`}
+      onSelectRun={onSelectRun}
     >
       <svg
         ref={svgRef}
@@ -481,6 +729,10 @@ export function LineageChart({
           const y = 34 + index * rowHeight;
           return (
             <g key={entry.record_hash} data-visibility={entry.visibility}>
+              <title>
+                {entry.adapter_version ?? shortHash(entry.impl_id)} · run{" "}
+                {shortHash(entry.run_id)} · {entry.status} · {entry.visibility}
+              </title>
               <rect x={8} y={y - 16} width={180} height={30} rx={4} className="node" />
               <text x={16} y={y + 4} className="point-label">
                 {entry.adapter_version ?? shortHash(entry.impl_id)}
@@ -530,7 +782,13 @@ export function LineageChart({
   );
 }
 
-export function StabilityChart({ chart }: { chart: ChartSpec<StabilityData> }) {
+export function StabilityChart({
+  chart,
+  onSelectRun,
+}: {
+  chart: ChartSpec<StabilityData>;
+  onSelectRun?: (runId: string) => void;
+}) {
   const svgRef = useRef<SVGSVGElement>(null);
   const stability = chart.data.stability;
   const sessions = stability.sessions;
@@ -554,7 +812,16 @@ export function StabilityChart({ chart }: { chart: ChartSpec<StabilityData> }) {
       chart={chart}
       svgRef={svgRef}
       exportName={`stability-${chart.chart_id.slice(0, 8)}`}
+      onSelectRun={onSelectRun}
     >
+      <div className="chart-legend" data-testid="stability-legend">
+        {impls.map((implId, index) => (
+          <span key={implId}>
+            <i className={`legend-dot series-${index % 5}`} />
+            {shortHash(implId)}
+          </span>
+        ))}
+      </div>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${width} ${height}`}
@@ -595,6 +862,8 @@ export function StabilityChart({ chart }: { chart: ChartSpec<StabilityData> }) {
           const coords = points.map((point) => ({
             cx: x(sessions.indexOf(point.session)),
             cy: y(point.median_ms),
+            session: point.session,
+            median_ms: point.median_ms,
           }));
           return (
             <g key={implId} data-visibility={visibility}>
@@ -611,7 +880,12 @@ export function StabilityChart({ chart }: { chart: ChartSpec<StabilityData> }) {
                   cy={point.cy}
                   r={5}
                   className={`series-point series-${seriesIndex % 5}`}
-                />
+                >
+                  <title>
+                    {shortHash(implId)} · 会话 {point.session} · 中位{" "}
+                    {formatMs(point.median_ms)} · {visibility}
+                  </title>
+                </circle>
               ))}
               <text x={width - 34} y={top + seriesIndex * 18 + 4} textAnchor="end" className="tick">
                 {shortHash(implId)}
@@ -658,13 +932,20 @@ export function StabilityChart({ chart }: { chart: ChartSpec<StabilityData> }) {
   );
 }
 
-export function RooflineChart({ chart }: { chart: ChartSpec<RooflineData> }) {
+export function RooflineChart({
+  chart,
+  onSelectRun,
+}: {
+  chart: ChartSpec<RooflineData>;
+  onSelectRun?: (runId: string) => void;
+}) {
   const svgRef = useRef<SVGSVGElement>(null);
   return (
     <ChartCard
       chart={chart}
       svgRef={svgRef}
       exportName={`roofline-${chart.chart_id.slice(0, 8)}`}
+      onSelectRun={onSelectRun}
     >
       <svg
         ref={svgRef}
@@ -705,11 +986,26 @@ export function ChartRenderer({
 }) {
   switch (chart.chart_type) {
     case "pareto":
-      return <ParetoChart chart={chart as ChartSpec<ParetoData>} />;
+      return (
+        <ParetoChart
+          chart={chart as ChartSpec<ParetoData>}
+          onSelectRun={onSelectRun}
+        />
+      );
     case "comparison":
-      return <ComparisonChart chart={chart as ChartSpec<ComparisonData>} />;
+      return (
+        <ComparisonChart
+          chart={chart as ChartSpec<ComparisonData>}
+          onSelectRun={onSelectRun}
+        />
+      );
     case "heatmap":
-      return <HeatmapChart chart={chart as ChartSpec<HeatmapData>} />;
+      return (
+        <HeatmapChart
+          chart={chart as ChartSpec<HeatmapData>}
+          onSelectRun={onSelectRun}
+        />
+      );
     case "lineage":
       return (
         <LineageChart
@@ -718,9 +1014,14 @@ export function ChartRenderer({
         />
       );
     case "stability":
-      return <StabilityChart chart={chart as ChartSpec<StabilityData>} />;
+      return (
+        <StabilityChart
+          chart={chart as ChartSpec<StabilityData>}
+          onSelectRun={onSelectRun}
+        />
+      );
     case "roofline":
-      return <RooflineChart chart={chart as ChartSpec<RooflineData>} />;
+      return <RooflineChart chart={chart as ChartSpec<RooflineData>} onSelectRun={onSelectRun} />;
     default:
       return null;
   }

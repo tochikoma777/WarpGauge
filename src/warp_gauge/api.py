@@ -17,6 +17,9 @@ from .retrieval import BuildStore, CandidateStore, GateDecisionStore
 from .views import derive_latency_metric, validate_view_metric
 
 
+MAX_BUILD_LOG_CHARS = 200_000
+
+
 def _visibility(record: dict[str, Any]) -> str:
     return str(record.get("extensions", {}).get("visibility", "public"))
 
@@ -372,6 +375,42 @@ def create_app(data_dir: Path | str) -> FastAPI:
         if build is None or not build_visible(build, include_private):
             raise HTTPException(status_code=404, detail="build not found")
         return build_entry(build)
+
+    @app.get("/builds/{build_artifact_id}/log")
+    def get_build_log(
+        build_artifact_id: str, include_private: bool = Query(False)
+    ) -> dict[str, Any]:
+        build = builds.get(build_artifact_id)
+        if build is None or not build_visible(build, include_private):
+            raise HTTPException(status_code=404, detail="build not found")
+        visibility = build_entry(build)["visibility"]
+        record_id = build["build_artifact_id"]
+        builds_root = (root / "builds").resolve()
+        log_path = (builds_root / record_id / "build.log").resolve()
+        if builds_root not in log_path.parents or not log_path.is_file():
+            return {
+                "build_artifact_id": record_id,
+                "filename": "build.log",
+                "available": False,
+                "reason": "build.log not recorded",
+                "content": None,
+                "size_bytes": 0,
+                "truncated": False,
+                "visibility": visibility,
+            }
+        raw = log_path.read_bytes()
+        text = raw.decode("utf-8", errors="replace")
+        truncated = len(text) > MAX_BUILD_LOG_CHARS
+        return {
+            "build_artifact_id": record_id,
+            "filename": "build.log",
+            "available": True,
+            "reason": None,
+            "content": text[:MAX_BUILD_LOG_CHARS],
+            "size_bytes": len(raw),
+            "truncated": truncated,
+            "visibility": visibility,
+        }
 
     @app.get("/manifests")
     def list_manifests(include_private: bool = Query(False)) -> dict[str, Any]:

@@ -602,6 +602,7 @@ select {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 580px), 1fr));
   gap: 14px;
   margin-top: 12px;
+  align-items: start;
 }
 
 .chart-card {
@@ -702,6 +703,14 @@ select {
 .point-label {
   fill: var(--text);
   font-size: 11px;
+}
+
+.bar-label {
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  font-weight: 600;
 }
 
 .cell-label {
@@ -1030,6 +1039,7 @@ tbody tr:hover td {
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   gap: 8px;
   margin-top: 8px;
+  align-items: start;
 }
 
 .guide-detail {
@@ -1089,6 +1099,203 @@ tbody tr:hover td {
   margin-top: 0.4rem;
 }
 
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 0.55rem 0 0.2rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+
+.legend-dot.point-good {
+  background: var(--good);
+}
+
+.legend-dot.point-bad {
+  background: var(--bad);
+}
+
+.legend-dot.series-0 {
+  background: var(--series-0);
+  border-radius: 2px;
+}
+
+.legend-dot.series-1 {
+  background: var(--series-1);
+  border-radius: 2px;
+}
+
+.legend-dot.series-2 {
+  background: var(--series-2);
+  border-radius: 2px;
+}
+
+.legend-dot.series-3 {
+  background: var(--series-3);
+  border-radius: 2px;
+}
+
+.legend-dot.series-4 {
+  background: var(--series-4);
+  border-radius: 2px;
+}
+
+svg .selectable {
+  cursor: pointer;
+}
+
+svg .selectable:hover .point-good,
+svg .selectable:hover .point-bad,
+svg .selectable:hover .bar {
+  opacity: 1;
+  filter: brightness(1.08);
+}
+
+svg .selectable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+svg .selectable.selected {
+  filter: drop-shadow(0 0 2px var(--accent));
+}
+
+.chart-selection {
+  margin-top: 0.65rem;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.chart-selection strong {
+  font-size: 0.86rem;
+}
+
+.selection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 6px 12px;
+  margin: 8px 0 6px;
+}
+
+.selection-grid dt {
+  color: var(--muted);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.selection-grid dd {
+  margin: 0;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.selection-actions,
+.chart-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.chip-link {
+  display: inline-block;
+  text-decoration: none;
+  color: var(--accent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+
+.chip-link:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.failure-drill {
+  margin-left: 6px;
+  font-size: 0.72rem;
+}
+
+.build-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 4px 12px;
+  margin: 6px 0 4px;
+}
+
+.build-meta div {
+  min-width: 0;
+}
+
+.build-meta dt {
+  color: var(--muted);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.build-meta dd {
+  margin: 0;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.build-local-cuda .build-meta {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.build-log-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.build-log-panel {
+  margin-top: 6px;
+}
+
+.build-log {
+  margin: 0;
+  padding: 10px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 0.68rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 ul {
   padding-left: 1.1rem;
   font-size: 0.84rem;
@@ -1124,6 +1331,10 @@ li {
 @media (max-width: 640px) {
   .charts {
     grid-template-columns: 1fr;
+  }
+
+  .chart-body svg {
+    min-width: 560px;
   }
 
   .stat-row {

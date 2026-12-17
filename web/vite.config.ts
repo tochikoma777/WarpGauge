@@ -11,6 +11,10 @@ export default defineConfig({
       "/manifests": "http://127.0.0.1:8000",
       "/health": "http://127.0.0.1:8000",
       "/environment": "http://127.0.0.1:8000",
+      "/coverage": "http://127.0.0.1:8000",
+      "/diagnosis": "http://127.0.0.1:8000",
+      "/candidates": "http://127.0.0.1:8000",
+      "/builds": "http://127.0.0.1:8000",
     },
   },
   test: {
@@ -18,6 +22,8 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       reporter: ["text", "json-summary"],
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/**/*.test.*"],
     },
   },
 });

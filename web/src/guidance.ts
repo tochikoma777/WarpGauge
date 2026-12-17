@@ -5,6 +5,7 @@ export type RuleGuide = {
   counters: string[];
   next: string;
   retest: string;
+  retestCharts: string[];
 };
 
 export const RULE_GUIDES: Record<string, RuleGuide> = {
@@ -19,6 +20,7 @@ export const RULE_GUIDES: Record<string, RuleGuide> = {
     ],
     next: "先确认计时窗口只覆盖目标调用；若确为 kernel 占比低，减少 host 侧间隙并检查是否引入了额外算子。",
     retest: "复测逐实现对比与稳定性图，确认延迟中位数下降且排序稳定。",
+    retestCharts: ["comparison", "stability"],
   },
   launch_overhead: {
     label: "启动 / 其它开销",
@@ -31,6 +33,7 @@ export const RULE_GUIDES: Record<string, RuleGuide> = {
     ],
     next: "合并小型 kernel、减少每轮 Python / 主机调度与同步，或增大每次调用工作量后再测。",
     retest: "复测逐实现对比与 Pareto，关注中位数、p95 与失败点。",
+    retestCharts: ["comparison", "pareto"],
   },
   sm_throughput: {
     label: "SM 计算吞吐",
@@ -43,6 +46,7 @@ export const RULE_GUIDES: Record<string, RuleGuide> = {
     ],
     next: "检查 block / warp 粒度、寄存器压力和指令流水；先解决占用率或访存瓶颈，再谈减少指令数。",
     retest: "复测 shape × dtype 热力，确认各 shape 不回归；再看 Pareto 位置变化。",
+    retestCharts: ["heatmap", "pareto"],
   },
   memory_throughput: {
     label: "内存吞吐",
@@ -55,6 +59,7 @@ export const RULE_GUIDES: Record<string, RuleGuide> = {
     ],
     next: "检查访存合并、重用与 layout；必要时先做布局转换或分块复用，避免在 kernel 内重复读取。",
     retest: "复测逐实现对比与热力图，确认问题 shape 改善且未牺牲正确性。",
+    retestCharts: ["heatmap", "comparison"],
   },
   achieved_occupancy: {
     label: "Achieved Occupancy",
@@ -67,6 +72,7 @@ export const RULE_GUIDES: Record<string, RuleGuide> = {
     ],
     next: "降低寄存器 / shared memory 压力或调整 block 大小；小 shape 可考虑增大并行块或专门的小 shape 路径。",
     retest: "复测 shape × dtype 热力图与稳定性图，确认小 shape 不再拖后腿。",
+    retestCharts: ["heatmap", "stability"],
   },
 };
 
@@ -79,6 +85,7 @@ export function guideFor(ruleId: string): RuleGuide {
       counters: ["诊断记录 metrics 与 evidence_refs", "对应原始日志 / profile.json"],
       next: "先核对规则证据与捕获窗口，再决定是否修改 kernel。",
       retest: "复测门禁与 timing 记录，保留失败证据。",
+      retestCharts: ["comparison", "stability"],
     }
   );
 }

@@ -4,9 +4,11 @@ import CoverageMap from "./CoverageMap";
 import { ChartRenderer } from "./charts";
 import { formatCi, formatMs, formatWatermark, shortHash } from "./format";
 import { guideFor, RULE_GUIDES } from "./guidance";
+import type { RuleGuide } from "./guidance";
 import { buildReportHtml, downloadHtml } from "./report";
 import type {
   BuildArtifact,
+  BuildLog,
   Candidate,
   ChartSpec,
   CoverageData,
@@ -50,7 +52,23 @@ const COMPONENT_ORDER = [
 
 const includePrivate = "include_private=true";
 
+const CHART_TYPE_LABELS: Record<string, string> = {
+  pareto: "速度 × 正确性 Pareto",
+  comparison: "逐实现对比",
+  heatmap: "shape × dtype 热力",
+  stability: "趋势稳定性",
+  lineage: "测量血缘",
+  roofline: "Roofline / SOL",
+};
+
 type ThemeMode = "auto" | "light" | "dark";
+
+type BuildLogView = {
+  open: boolean;
+  loading: boolean;
+  data: BuildLog | null;
+  error: string | null;
+};
 
 const EMPTY_COVERAGE: CoverageData = {
   component_count: 0,
@@ -89,10 +107,15 @@ function formatWindow(filter: Record<string, unknown>): string {
   return parts.length > 0 ? parts.join(" · ") : "—";
 }
 
-function buildSourceSummary(build: BuildArtifact): string | null {
+function localCudaMetadata(build: BuildArtifact): Record<string, unknown> | null {
   const local = build.extensions?.local_cuda;
   if (!local || typeof local !== "object") return null;
-  const metadata = local as Record<string, unknown>;
+  return local as Record<string, unknown>;
+}
+
+function buildSourceSummary(build: BuildArtifact): string | null {
+  const metadata = localCudaMetadata(build);
+  if (!metadata) return null;
   const toolchain =
     metadata.toolchain && typeof metadata.toolchain === "object"
       ? (metadata.toolchain as Record<string, unknown>)
@@ -111,6 +134,47 @@ function buildSourceSummary(build: BuildArtifact): string | null {
   return pieces.join(" · ");
 }
 
+function downloadTextFile(
+  content: string,
+  filename: string,
+  type = "text/plain;charset=utf-8",
+): void {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+function ChartAnchorLinks({
+  guide,
+  ruleId,
+  testId,
+}: {
+  guide: RuleGuide;
+  ruleId: string;
+  testId: string;
+}) {
+  return (
+    <span className="chart-links" data-testid={testId}>
+      {guide.retestCharts.map((chartType) => (
+        <a
+          key={chartType}
+          href={`#chart-${chartType}`}
+          className="chip-link"
+          data-testid={`retest-link-${ruleId}-${chartType}`}
+        >
+          {CHART_TYPE_LABELS[chartType] ?? chartType}
+        </a>
+      ))}
+    </span>
+  );
+}
+
 export default function App() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [views, setViews] = useState<ViewMetric[]>([]);
@@ -124,6 +188,7 @@ export default function App() {
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reportStatus, setReportStatus] = useState<string | null>(null);
+  const [buildLogs, setBuildLogs] = useState<Record<string, BuildLogView>>({});
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem("wg-theme");
@@ -208,6 +273,62 @@ export default function App() {
   const selectComponent = (next: string) => {
     manualSelection.current = true;
     setComponent(next);
+  };
+
+  const focusRunDiagnosis = (runId: string) => {
+    setSelectedRunId(runId);
+    const target = document.getElementById("diagnosis");
+    if (target && typeof target.scrollIntoView === "function") {
+      const reduceMotion =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      target.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    }
+  };
+
+  const toggleBuildLog = async (buildId: string) => {
+    const current = buildLogs[buildId];
+    if (current?.open) {
+      setBuildLogs((previous) => ({
+        ...previous,
+        [buildId]: { ...current, open: false },
+      }));
+      return;
+    }
+    setBuildLogs((previous) => ({
+      ...previous,
+      [buildId]: { open: true, loading: true, data: null, error: null },
+    }));
+    try {
+      const payload = await getJson<BuildLog>(
+        `/builds/${encodeURIComponent(buildId)}/log`,
+      );
+      setBuildLogs((previous) => ({
+        ...previous,
+        [buildId]: { open: true, loading: false, data: payload, error: null },
+      }));
+    } catch (reason) {
+      setBuildLogs((previous) => ({
+        ...previous,
+        [buildId]: {
+          open: true,
+          loading: false,
+          data: null,
+          error: reason instanceof Error ? reason.message : String(reason),
+        },
+      }));
+    }
+  };
+
+  const downloadBuildLog = (log: BuildLog) => {
+    if (!log.content) return;
+    downloadTextFile(
+      log.content,
+      `build-${log.build_artifact_id.slice(0, 12)}.log`,
+    );
   };
 
   const components = useMemo(() => {
@@ -504,7 +625,7 @@ export default function App() {
               <ChartRenderer
                 key={chart.chart_id}
                 chart={chart}
-                onSelectRun={setSelectedRunId}
+                onSelectRun={focusRunDiagnosis}
               />
             ))}
           </div>
@@ -547,13 +668,34 @@ export default function App() {
                     </span>
                   </div>
                   <p className="note">{candidate.source_url}</p>
-                  <p className="sub">
-                    许可证 {candidate.license} · commit {shortHash(candidate.fixed_commit)} ·{" "}
-                    {candidate.hardware} · {candidate.dtype}
-                    {candidate.gate_decided_by
-                      ? ` · 决定人 ${candidate.gate_decided_by}`
-                      : ""}
-                  </p>
+                  <dl className="build-meta" data-testid="candidate-meta">
+                    <div>
+                      <dt>许可证 / commit</dt>
+                      <dd>
+                        {candidate.license} · {shortHash(candidate.fixed_commit)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>硬件 / dtype</dt>
+                      <dd>
+                        {candidate.hardware} · {candidate.dtype}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>可见性</dt>
+                      <dd>{candidate.visibility}</dd>
+                    </div>
+                    <div>
+                      <dt>检索时间</dt>
+                      <dd>{candidate.retrieved_at}</dd>
+                    </div>
+                    {candidate.gate_decided_by ? (
+                      <div>
+                        <dt>决定人</dt>
+                        <dd>{candidate.gate_decided_by}</dd>
+                      </div>
+                    ) : null}
+                  </dl>
                   <p
                     className={
                       candidate.gate_status === "approved"
@@ -589,39 +731,178 @@ export default function App() {
                     </p>
                   ) : (
                     <ul className="rule-hits">
-                      {candidateBuilds.map((build) => (
-                        <li
-                          key={build.build_artifact_id}
-                          className={`rule-hit ${build.status}`}
-                          data-testid="build-entry"
-                          data-visibility={build.visibility}
-                        >
-                          <div className="build-head">
-                            <strong>构建 {build.status}</strong>
-                            <span className="tag">{build.build_mode}</span>
-                            {build.artifact_hash ? (
-                              <span className="mono">
-                                产物 {shortHash(build.artifact_hash)}
+                      {candidateBuilds.map((build) => {
+                        const metadata = localCudaMetadata(build);
+                        const toolchain =
+                          metadata?.toolchain && typeof metadata.toolchain === "object"
+                            ? (metadata.toolchain as Record<string, unknown>)
+                            : null;
+                        const logState = buildLogs[build.build_artifact_id];
+                        const logData = logState?.data;
+                        return (
+                          <li
+                            key={build.build_artifact_id}
+                            className={`rule-hit ${build.status}`}
+                            data-testid="build-entry"
+                            data-visibility={build.visibility}
+                          >
+                            <div className="build-head">
+                              <strong>构建 {build.status}</strong>
+                              <span className="tag">{build.build_mode}</span>
+                              <span className={`tag visibility-${build.visibility}`}>
+                                {build.visibility}
                               </span>
+                              {build.artifact_hash ? (
+                                <span className="mono" title={build.artifact_hash}>
+                                  产物 {shortHash(build.artifact_hash)}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div>
+                              {build.reason ?? (build.artifact_hash ? "artifact recorded" : "—")}
+                            </div>
+                            <dl className="build-meta">
+                              <div>
+                                <dt>构建 ID</dt>
+                                <dd className="mono" title={build.build_artifact_id}>
+                                  {shortHash(build.build_artifact_id)}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>builder digest</dt>
+                                <dd className="mono" title={build.builder_digest}>
+                                  {shortHash(build.builder_digest)}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>source commit</dt>
+                                <dd className="mono">
+                                  {build.source_commit
+                                    ? shortHash(build.source_commit)
+                                    : "—"}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>闸门</dt>
+                                <dd>{build.candidate_gate_status}</dd>
+                              </div>
+                              <div>
+                                <dt>创建时间</dt>
+                                <dd>{build.created_at}</dd>
+                              </div>
+                            </dl>
+                            {build.extensions?.entry_path ? (
+                              <div data-testid="build-source" className="sub">
+                                {String(build.extensions.source_url ?? "")} ·{" "}
+                                {String(build.extensions.entry_path)} ·{" "}
+                                {String(build.extensions.entry_function ?? "")}
+                              </div>
                             ) : null}
-                          </div>
-                          <div>
-                            {build.reason ?? (build.artifact_hash ? "artifact recorded" : "—")}
-                          </div>
-                          {build.extensions?.entry_path ? (
-                            <div data-testid="build-source" className="sub">
-                              {String(build.extensions.source_url ?? "")} ·{" "}
-                              {String(build.extensions.entry_path)} ·{" "}
-                              {String(build.extensions.entry_function ?? "")}
+                            {metadata ? (
+                              <div
+                                className="build-local-cuda"
+                                data-testid="build-local-cuda"
+                              >
+                                <div>{buildSourceSummary(build)}</div>
+                                <dl className="build-meta">
+                                  <div>
+                                    <dt>mode / 绑定</dt>
+                                    <dd>
+                                      {String(metadata.mode ?? "—")} /{" "}
+                                      {String(metadata.binding_mode ?? "—")}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt>入口 / 模块</dt>
+                                    <dd>
+                                      {String(metadata.entry_function ?? "—")} /{" "}
+                                      {String(metadata.module_name ?? "—")}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt>可复现性</dt>
+                                    <dd>{String(metadata.reproducibility ?? "—")}</dd>
+                                  </div>
+                                  <div>
+                                    <dt>工具链</dt>
+                                    <dd>
+                                      {toolchain?.version
+                                        ? `nvcc ${String(toolchain.version)}`
+                                        : "—"}
+                                    </dd>
+                                  </div>
+                                  <div>
+                                    <dt>源码树 hash</dt>
+                                    <dd className="mono">
+                                      {metadata.source_tree_hash
+                                        ? shortHash(String(metadata.source_tree_hash))
+                                        : "—"}
+                                    </dd>
+                                  </div>
+                                </dl>
+                              </div>
+                            ) : null}
+                            <div className="build-log-actions">
+                              <button
+                                type="button"
+                                className="link-button"
+                                data-testid={`build-log-toggle-${build.build_artifact_id}`}
+                                aria-expanded={logState?.open ?? false}
+                                onClick={() => toggleBuildLog(build.build_artifact_id)}
+                              >
+                                {logState?.open ? "隐藏构建日志" : "查看构建日志"}
+                              </button>
+                              {logData?.available ? (
+                                <button
+                                  type="button"
+                                  className="link-button"
+                                  data-testid={`build-log-download-${build.build_artifact_id}`}
+                                  onClick={() => downloadBuildLog(logData)}
+                                >
+                                  下载 build.log
+                                </button>
+                              ) : null}
                             </div>
-                          ) : null}
-                          {buildSourceSummary(build) ? (
-                            <div className="build-local-cuda" data-testid="build-local-cuda">
-                              {buildSourceSummary(build)}
-                            </div>
-                          ) : null}
-                        </li>
-                      ))}
+                            {logState?.open ? (
+                              <div
+                                className="build-log-panel"
+                                data-testid="build-log-panel"
+                              >
+                                {logState.loading ? (
+                                  <p className="note">正在读取 build.log…</p>
+                                ) : null}
+                                {logState.error ? (
+                                  <p className="bad">读取失败：{logState.error}</p>
+                                ) : null}
+                                {logData ? (
+                                  logData.available ? (
+                                    <>
+                                      <pre
+                                        className="build-log"
+                                        data-testid="build-log"
+                                      >
+                                        {logData.content}
+                                      </pre>
+                                      {logData.truncated ? (
+                                        <p className="note">
+                                          日志已截断（仅显示前 200,000 字符）。
+                                        </p>
+                                      ) : null}
+                                    </>
+                                  ) : (
+                                    <p
+                                      className="empty"
+                                      data-testid="build-log-unavailable"
+                                    >
+                                      {logData.reason ?? "build.log not recorded"}
+                                    </p>
+                                  )
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </article>
@@ -642,7 +923,11 @@ export default function App() {
             </div>
             <span className="section-chip">{matchedRuleCount} 条命中</span>
           </div>
-          <div className="rule-guide-panel" data-testid="rule-guide-panel">
+          <div
+            id="rule-guide-panel"
+            className="rule-guide-panel"
+            data-testid="rule-guide-panel"
+          >
             <h3>瓶颈规则指引</h3>
             <p className="note">
               命中规则后可直接按「建议观察计数器 → 排查方向 → 复测图」行动，避免凭感觉调参。
@@ -658,7 +943,14 @@ export default function App() {
                   <p>{guide.what}</p>
                   <p className="sub">建议观察：{guide.counters.join(" · ")}</p>
                   <p className="sub">下一步：{guide.next}</p>
-                  <p className="sub">复测：{guide.retest}</p>
+                  <p className="sub">
+                    复测：{guide.retest}{" "}
+                    <ChartAnchorLinks
+                      guide={guide}
+                      ruleId={ruleId}
+                      testId={`retest-links-doc-${ruleId}`}
+                    />
+                  </p>
                 </details>
               ))}
             </div>
@@ -757,7 +1049,14 @@ export default function App() {
                                 建议观察：{guide.counters.join(" · ")}
                               </p>
                               <p className="sub">下一步：{guide.next}</p>
-                              <p className="sub">复测：{guide.retest}</p>
+                              <p className="sub">
+                                复测：{guide.retest}{" "}
+                                <ChartAnchorLinks
+                                  guide={guide}
+                                  ruleId={hit.rule_id}
+                                  testId={`retest-links-hit-${hit.rule_id}`}
+                                />
+                              </p>
                             </div>
                           ) : null}
                         </li>
@@ -859,7 +1158,7 @@ export default function App() {
                           type="button"
                           className="link-button"
                           data-testid={`run-diagnosis-${run.run_id}`}
-                          onClick={() => setSelectedRunId(run.run_id)}
+                          onClick={() => focusRunDiagnosis(run.run_id)}
                         >
                           下钻
                         </button>

@@ -217,6 +217,17 @@ export type BuildArtifact = {
   extensions?: Record<string, unknown>;
 };
 
+export type BuildLog = {
+  build_artifact_id: string;
+  filename: string;
+  available: boolean;
+  reason: string | null;
+  content: string | null;
+  size_bytes: number;
+  truncated: boolean;
+  visibility: Visibility | string;
+};
+
 export type RuleHit = {
   rule_id: string;
   rule_version: string;
