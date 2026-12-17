@@ -1,10 +1,40 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.17 · **对应 tag**：`v0.9.0` · **生成日期**：2026-12-16
+> **当前版本**：v0.18 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
+
+## [0.10.0] - 2026-12-17
+
+阶段 10 UI 门面完善与交互体验收口（真实浏览器审视/L17、构建日志只读查看下载、N6/N7 交互与可读性深化、测试与文档刷新）；代码/测试提交 `a28c24b`（feat）、`1a7fba0`（test）；tag `v0.10.0` 指向 `1a7fba0`，收尾文档提交在 tag 之后；未修改测量协议、正确性门禁、RunRecord append-only、ChartSpec 语义与历史证据。
+
+### Added
+
+- 只读 API `GET /builds/{build_artifact_id}/log`：返回 `builds/<id>/build.log` 的 `available/content/size_bytes/truncated/visibility`；`build_artifact_id` 必须存在于 `BuildStore`，路径限制在 `builds/` 下；私有不带 `include_private` 返回 404，缺失日志返回 `available=false + reason`，最多返回前 200,000 字符；不暴露 `source.tar.gz` / `kernel.so`。`tests/test_api.py` 新增可见性、缺失日志、未知构建测试。
+- 前端构建卡结构化元数据（构建 ID / builder digest / source commit / 闸门 / 创建时间、本地 CUDA mode/binding/entry/module/reproducibility/nvcc/source hash 等）与只读日志查看/下载（带 `include_private=true` 的本地 UI 视图）。
+- 前端交互深化：规则引导增加 `retestCharts` 与 `#chart-*` 复测锚点；Pareto 点 / 对比条 / 热力单元格点击或键盘选中显示详情、来源记录与复测图链接；图表 tooltip、图例；失败记录可联动诊断筛选；候选卡结构化元数据与 `unreproduced` 明确展示。
+- Playwright 1.52.0 浏览器级 E2E：`web/e2e/ui.e2e.mjs`、`npm --prefix web run test:e2e`；真实证据 `tmp/stage9-runs/local-data` + `tmp/stage8-runs/data`；10 张截图视觉回归基线存 `web/e2e/baselines/`；3 个下载断言（真实构建 `build.log`、公开 HTML 报告、公开 SVG）；空态/错误态/失败态 route fixture；证据落 `tmp/stage10-evidence/browser/`。
+- 测试：前端 vitest 新增构建日志查看、复测链接与 Pareto 点下钻断言（19 项）；pytest 190 项；前端覆盖率统计限定 `src/**/*.{ts,tsx}`。
+
+### Fixed（真实浏览器审视）
+
+- 对比图左侧实现标签与条形重叠：扩大左边距至 160 并给中位数标签加描边底色。
+- 图例圆点不可见：`legend-dot` 使用背景色而非 SVG `fill`。
+- 图表/规则网格拉伸造成空白：`.charts` / `.guide-grid` `align-items: start`。
+- 移动端图表整体缩放过小：`chart-body svg` 移动端 `min-width: 560px` 内部横向滚动，页面无横向溢出。
+- `favicon.ico` 404：`web/index.html` 内联 SVG favicon。
+- Vite dev 代理补齐 `/coverage` `/diagnosis` `/candidates` `/builds`（含构建日志）。
+
+### Data
+
+- 真实浏览器 E2E（2026-12-17）：主证据 `tmp/stage9-runs/local-data`（3 timing / 3 候选 / 3 构建，默认 private）通过；诊断数据 `tmp/stage8-runs/data` 通过；pytest 190 passed（覆盖率 72%，4756 statements / 1335 missed）；vitest 19 passed（70.58% statements / 62.27% branches / 67.16% functions）；`npm --prefix web run build` 通过；`check_docs.py` 通过；零云端支出。
+- 真实截图/视觉回归基线：`desktop-light-top.png` / `desktop-light-charts.png` / `desktop-light-candidates.png` / `desktop-light-diagnosis.png` / `desktop-dark-top.png` / `mobile-light-top.png` / `mobile-dark-top.png` / `empty-state.png` / `error-state.png` / `failure-state.png`；下载证据 `build.log`（来自构建 `1d2cf9f8…`）、`public-report.html`、`chart-public.svg`（公开导出不含私有构建 ID / 日志内容 / private 元素）。
+
+### Notes
+
+- L17 关闭；负责人 2026-12-17 反馈当前 UI 不完全满意、先接受现状后期再优化，登记 L20；阶段 11 L7 结项审查任务卡已建待 `/start`；未开始下一阶段、未宣布项目完成。
 
 ## [0.9.0] - 2026-12-16
 

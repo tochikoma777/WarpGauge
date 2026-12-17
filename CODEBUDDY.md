@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.24 · **对应 tag**：`v0.9.0` · **生成日期**：2026-12-16
+> **当前版本**：v0.26 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -53,6 +53,7 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 | 前端单文件测试 | `npm --prefix web test -- src/format.test.ts` |
 | 前端测试 / 构建 | `npm --prefix web test`（脚本即 `vitest run`）/ `npm --prefix web run build`（含 `tsc --noEmit`） |
 | 前端覆盖率 | `npm --prefix web run coverage` |
+| 浏览器级 E2E（Playwright） | `npm --prefix web run test:e2e`（默认读 `tmp/stage9-runs/local-data`；先起 API `serve --port 8000` + Vite `dev --port 5173`，脚本会自动拉起/关闭；可用 `WG_E2E_DATA` 指定真实证据目录；需 Chromium：`npx playwright install chromium` 或 `WG_CHROMIUM_PATH`，本机运行库可用 `WG_BROWSER_LIBS`；截图/视觉回归基线在 `web/e2e/baselines/`，证据在 `tmp/stage10-evidence/browser/`） |
 | 平台 lint / 诊断 | `—（lint 与诊断未实现，不得编造）` |
 
 **依赖口径**：Python 需 3.11（`pyproject.toml` 要求 `>=3.11,<4`）；`-e '.[dev]'` 会装好运行时依赖与 `pytest` / `httpx` / `pytest-cov`；`torch` / `triton` 属 `[gpu]`，CI 不装，相关测试模块靠 `pytest.importorskip` 跳过。本地真实测量需 `-e '.[gpu]'`；RTX 5060（sm_120）用上面的 cu128 index 装 torch，Linux x86_64 下 triton 通常随 torch wheel 带入，缺失时用 `.[gpu]` 补装。CUTLASS 基线用 `.[cutlass]`（`nvidia-cutlass-dsl==4.9.0`）；系统 `nvcc` 12.4 不支持 sm_120，PyTorch/Triton 不依赖它，C++ CUTLASS 未支持。前端命令均需 Node.js 20 LTS。本地 CUDA 源码构建另需隔离 CUDA >=12.8 工具链（`WARP_GAUGE_CUDA_HOME` 指向含 `bin/nvcc` 且支持 `compute_120` 的前缀，阶段 9 实测 `tmp/stage8-runs/l1/cuda128-conda`，`nvcc` 12.8.93）；预编译 `.so` 模式不调用 nvcc，但仍需当前 torch/Python ABI 与 CUDA 可加载。
@@ -75,7 +76,7 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 **当前可执行链路**：`candidate submit` → GateDecision（人工 `approved` / `rejected`）→ `build`（固定 commit 快照 + 产物 hash + builder digest；支持本地源码、外部 GitHub 固定 commit tarball/按文件快照、本地 CUDA 源码受控构建与预编译 `.so` 二进制注册）→ `run --build-artifact` 正确性门禁（按 manifest `dtype_support` / `shape_constraints` 记 `skipped + reason`）→ 组件固定协议计时（`attention_warm_v1` / `gemm_warm_v1` / `activation_warm_v1` / `norm_warm_v1` / `rope_warm_v1` / `fused_gemm_warm_v1` / `sampling_warm_v1` / `sampling_v2_warm_v1` / `kv_cache_warm_v1` / `quant_gemm_warm_v1` / `moe_warm_v1`）→ append-only RunRecord → ViewMetric / 稳定性派生 → ChartSpec → 只读 API（`/runs` `/views` `/charts` `/diagnosis` `/candidates` `/builds`）→ React 图表 / 候选区 / SVG 导出；`warp-gauge diagnose`（`cuda_events` / `nsys` / `ncu` 自动采集解析）从 timing 父记录派生 timeline / profiling RunRecord 与 DiagnosticReport / RuleHit，经 `/diagnosis` 与前端下钻展示；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
 
-**当前阶段**：阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`，含负责人 2026-12-16 指令的 UI 门面强化）；阶段 10 任务卡 `docs/任务卡/任务卡-阶段10-UI门面完善与交互体验.md` 已建（UI 门面完善与交互体验收口，待 `/start`；L7 结项审查按 D19 顺延至阶段 10 收尾后）：新增本地 CUDA 源码受控构建（隔离 CUDA >=12.8、生成绑定或源码模块、源码/包含目录快照、失败日志、`local_cuda@1`）与预编译 `.so` 二进制注册（hash / ELF / PyInit / 冒烟验证、`binary_only_weaker`）；首批支持 `attention` / `gemm` / `activation` 调用约定，默认 `private`，仍需人工 `approved`；自写 SiLU / GEMM CUDA 示例、二进制复用与 FlashAttention 固定 commit `49774b31…` forward-only head_dim 64 bf16 受控构建均通过门禁并产生真实 timing RunRecord；FlashAttention fp16 在 `mha_base / large_magnitude` 门禁失败（`max_abs_diff=0.0078125`，未放宽容差），最终 manifest 仅声明 `bf16`；UI 门面新增设计系统 / 覆盖地图 `/coverage` / 规则引导 / 候选未复现声称值 / 本地 CUDA 元数据 / 公开 HTML 报告导出 / 深浅色主题与响应式；L1 已在上述受控范围内关闭，L4 / L11 接受不关闭；L12–L19 按决策台账 D18 记录继续遗留后期开发；L2 / L3 / L5 / L6 / L8 / L9 / L10 保持关闭；阶段 10 UI 门面完善任务卡已建待 `/start`；L7 结项审查按 D19 顺延至阶段 10 收尾后，尚未开始，未宣布项目完成。阶段 8 已收尾（tag `v0.8.0`，代码/测试提交 `405b273` / `71dd1d4`）；阶段 7 已收尾（tag `v0.7.0`，代码/测试提交 `f4e5e30` / `134c006`）；阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）。
+**当前阶段**：阶段 10（UI 门面完善与交互体验收口）已收尾（2026-12-17，tag `v0.10.0`，代码/测试提交 `a28c24b` / `1a7fba0`，tag 指向 `1a7fba0`，收尾文档提交在 tag 之后）：完成真实浏览器审视与修复、L17（Playwright 浏览器级测试 / 10 张截图与视觉回归基线 / 导出下载断言）、`/builds/{build_artifact_id}/log` 只读构建日志查看与下载（默认过滤 private / closed，前端按 include_private 展示）、规则引导到复测图联动、图表点位/单元格下钻与 tooltip/图例/失败点链路、候选/构建/本地 CUDA 结构化元数据；L17 关闭；负责人 2026-12-17 反馈当前 UI 不完全满意、后期再优化（登记 L20）；阶段 11 L7 结项审查任务卡 `docs/任务卡/任务卡-阶段11-L7结项审查.md` 已建待 `/start`，未开始下一阶段、未宣布项目完成。阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`，含 UI 门面强化与本地 CUDA 接入）；阶段 8/7/6 已收尾（`v0.8.0` / `v0.7.0` / `v0.6.0`）。
 
 当前已建 `src/warp_gauge/`、`web/`、`recipes/`、`examples/local_cuda/`；`datasets/` 尚无实际用例，未建空壳。无 lint / 诊断命令；构建使用 `npm --prefix web run build`。
 
@@ -167,7 +168,8 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 | `src/warp_gauge/api.py` | 只读 FastAPI：`/runs` `/views` `/charts` `/diagnosis` `/manifests` `/environment` `/candidates` `/builds` `/coverage` 及单项路由；`/coverage` 派生组件覆盖地图（覆盖 / 仅失败 / 未运行、实现数、可见性过滤） |
 | `src/warp_gauge/adapters/` | `ADAPTERS` 注册表、manifest 工厂、Triton Attention / GEMM / `triton_silu` / `triton_rmsnorm` / `triton_rope` / `triton_fused_gemm` / `triton_sampling` / `triton_sampling_v2` / `triton_kv_cache` / `triton_quant_gemm` / `triton_moe` 与 `cublas_gemm` 实现 |
 | `tests/check_docs.py` | 零依赖文档校验；`tests/test_docs.py` 以 `subprocess` 复用 |
-| `web/src/` | 只读前端：`App.tsx` 顶部 Hero/KPI/导航/候选与本地 CUDA 展示/诊断与规则引导/公开报告导出/主题切换，`CoverageMap.tsx` 组件覆盖地图，`guidance.ts` 规则引导表，`report.ts` 公开 HTML 报告构建，`charts.tsx` 图表渲染，`export.ts` SVG 导出，`format.ts` 纯格式化函数，`styles.css` 设计系统与响应式/主题，`types.ts` 契约类型 |
+| `web/e2e/ui.e2e.mjs` | Playwright 浏览器级 E2E：真实证据数据（默认 `tmp/stage9-runs/local-data`）覆盖页面/主题/响应式/构建日志查看下载/公开报告与 SVG 导出/规则引导与图皮下钻；空态/错误态/失败态 route fixture；截图与视觉回归基线 `web/e2e/baselines/` |
+| `web/src/` | 只读前端：`App.tsx` 顶部 Hero/KPI/导航/候选与构建结构化元数据/构建日志查看下载/诊断与规则引导复测图链接/公开报告导出/主题切换，`CoverageMap.tsx` 组件覆盖地图，`guidance.ts` 规则引导表（含复测图锚点），`report.ts` 公开 HTML 报告构建，`charts.tsx` 图表渲染与点/单元格下钻选择、tooltip、图例，`export.ts` SVG 导出，`format.ts` 纯格式化函数，`styles.css` 设计系统与响应式/主题，`types.ts` 契约类型 |
 
 ### 4.2 运行链路与落盘布局
 
@@ -188,14 +190,14 @@ recipe → ADAPTERS → 门禁（manifest dtype_support / shape_constraints；�
 - 本地 CUDA 源码构建只执行固定 `nvcc` 编译/链接调用，不执行外部 `setup.py` 或 shell 脚本；源码文件拒绝绝对路径 / `..` / symlink 逃逸 / 超限；生成 `source.tar.gz`、`kernel.so`、`build.log`、`build_report.json`、`prebuild_manifest.json`；失败保留原因、日志与记录，`artifact_hash=null` 且不写最终 manifest；源码模式 `artifact_hash` 为编出的 `.so` 内容 hash，`source_tree_hash` 进 `extensions.local_cuda` 与构建记录。二进制模式校验文件 hash、ELF 64-bit x86_64、`PyInit_*` 符号、加载与冒烟输出，记录 `reproducibility=binary_only_weaker`，不声称源码/工具链血缘；`binary` 预构建 manifest 仅通过 `extensions.prebuild=true` 允许 `build_artifact_id=null`。
 - 本地 CUDA 编译需要隔离 CUDA >=12.8 且支持目标 `compute_120`（优先 `WARP_GAUGE_CUDA_HOME`，再 `CUDA_HOME`/`CUDA_PATH`/PATH/`/usr/local/cuda`）；torch 头文件依赖的 `nvidia/*/include` 自动加入。FlashAttention forward-only 受控准备脚本 `examples/local_cuda/prepare_flash_attention_forward.py` 固定校验 sdist sha256 `d0f9f0b0…`，裁剪 head_dim 64 forward、移除 backward、加 `warp_gauge_flash_fwd` 布局适配，manifest 仅声明 `bf16`（fp16 在 `mha_base/large_magnitude` 门禁失败未放宽）。
 - `ViewMetric` 不落盘；`/views` 在每次请求时从 timing 记录派生（`api.py` 的 `list_views`）。`ChartSpec` 同样不落盘，`/charts` 从记录与 ViewMetric 派生。`DiagnosticReport` 落 `diagnostics.jsonl`，API 只读派生、不回写记录。
-- 完整只读路由：`/health` `/environment` `/runs` `/runs/{run_id}` `/views` `/charts` `/charts/{chart_id}` `/diagnosis` `/diagnosis/{diag_id}` `/manifests` `/manifests/{impl_id}` `/candidates` `/candidates/{candidate_id}` `/builds` `/builds/{build_artifact_id}`；列表与单项路由都接受 `include_private`，`/diagnosis` 另接受 `run_id` / `impl_id` / `rule_id`。候选与构建按候选 `visibility` 过滤；构建的可见性取自其候选。
+- 完整只读路由：`/health` `/environment` `/runs` `/runs/{run_id}` `/views` `/charts` `/charts/{chart_id}` `/diagnosis` `/diagnosis/{diag_id}` `/manifests` `/manifests/{impl_id}` `/candidates` `/candidates/{candidate_id}` `/builds` `/builds/{build_artifact_id}` `/builds/{build_artifact_id}/log`；列表与单项路由都接受 `include_private`，`/diagnosis` 另接受 `run_id` / `impl_id` / `rule_id`。候选与构建（含构建日志）按候选 `visibility` 过滤；构建的可见性取自其候选。
 - `candidate decide` 只追加决定，不修改原候选卡；最新决定生效，`--decision` 接受 `pending` / `approved` / `rejected`，`rejected` 必须写原因，`approved` / `pending` 的 `reason` 必须为 null。候选卡上的 `gate_status` 只是提交态。
 - `build` 仅接受最新决定为 `approved` 的候选；本地候选要求 `fixed_commit` 等于当前 `HEAD`，用 `git archive` 取 `src/warp_gauge` 快照，记录 `artifact_hash` 与 `builder_digest`，并在临时目录按 `_BUILD_VERIFIERS` 导入并执行一次对应 kernel / 函数；构建失败 / 跳过写 `reason`，不写最终 manifest。快照取自 commit，**未提交改动不会被构建或测量**，改完代码先提交再 build。
 - 外部候选（`source_type=github`）不要求候选 commit 等于平台 HEAD；按 `extensions` 的 `source_mode`（`tarball` 或 `github_files` + `include_paths`）从固定 commit 取快照，规范化 tar.gz 内容寻址，`BuildArtifact.extensions` 记录来源 / 入口 / 快照路径；`run --build-artifact` 解包快照到 `data/sources/<build_id>/` 并按 `entry_path` / `entry_function` / `call_style` 加载计时（支持 `gemm` / `gemm_bmm` / `attention` / `attention_positional` / `cutlass_sm120_gemm`）；不执行外部仓库构建脚本。外部候选校验失败（commit 404、许可缺失、快照 hash 不符、归档 symlink 逃逸等）写 `failed` 构建记录并保留原因。
 - `run --build-artifact` 只测量该构建的最终 manifest，忽略 recipe 的 `adapters` 列表；构建状态非 `built` 或闸门不再是 `approved` 时直接停止。
 - `diagnose` 需要 `--parent-run` 指向已成功的 timing 记录；recipe 的 dtype / shape / distribution 必须与父记录一致，否则停止。`cuda_events` 记录 100 次事件区间（默认 warmup 25）；`nsys` / `ncu` 自动调用 PATH 或 `~/.local/bin` 的工具，子进程按父记录 recipe / adapter 重放输入：`nsys` 用 `--capture-range=cudaProfilerApi` 解析 `cuda_gpu_kern_sum` 与驱动 wall window（写 `timeline.json` + `nsys_raw.log`），`ncu` 用 `--profile-from-start off --launch-count 1 --set basic --csv` 解析指标（写 `profile.json` + `ncu_raw.log`）；缺失 / 权限（`ERR_NVGPUCTRPERM`）/ 超时 / 解析失败保留 `not_available + reason` 与记录，不伪造指标。
 - 默认隐藏 `private` / `closed` 记录，带 `include_private=true` 才返回；最小前端固定带该参数（`web/src/App.tsx:29`）。
-- Vite dev server 代理 `/runs` `/views` `/charts` `/manifests` `/environment` `/health` 到 `127.0.0.1:8000`；`/diagnosis` `/candidates` `/builds` **未代理**，开发模式下这些面板需先补 `web/vite.config.ts` 代理或改用绝对 API 地址。
+- Vite dev server 代理 `/runs` `/views` `/charts` `/manifests` `/environment` `/health` `/coverage` `/diagnosis` `/candidates` `/builds`（含 `/builds/{id}/log`）到 `127.0.0.1:8000`。
 
 ```
 <data>/
@@ -236,13 +238,14 @@ sources/<build_artifact_id>/  # 外部构建运行时解包缓存（可重建）
 - 文档头八要素必须出现在文档前 15 行的 `> ` 引用行中，取其中的 `**加粗**` 字段（检查时去掉「本文档」前缀）。
 - 必存在路径在 `REQUIRED_PATHS`（含 `docs/参考/经验库/全量.md` 与 `执行版.md`）；需文档头的文档在 `HEADER_DOCS`；八要素文案在 `HEADER_MARKERS`。
 - 本地完整校验检查两个未入库、只读、被忽略的根目录输入件：`从0到1开发流程与规范.md`、`WarpGauge_原始需求.md`（登记于 `LOCAL_INPUT_PATHS`）；`CI=1` 模式显式跳过。二者不得提交、不得改写。
+- 当前任务卡与状态一致性（`check_task_card()`）：`docs/状态.md` 的 `| 当前阶段任务卡 | \`...\` |` 必须指向存在的任务卡；任务卡标题需为 `# 阶段 N 任务卡：...`，阶段号与文件名 `任务卡-阶段N-*.md` 一致，标题 slug 归一化后需包含文件名 slug；必须含 `## 0.` 至 `## 7.` 八个章节。`tests/test_docs.py` 含 3 项测试：`test_bootstrap_docs_complete`、`test_current_task_card_matches_state`、`test_task_card_gate_rejects_stale_title(tmp_path)`。
 - 新增 / 重命名需强制校验的核心文档时，同步更新 `REQUIRED_PATHS` / `HEADER_DOCS` 与文档索引。
 
 ### 4.4 改哪跑什么
 
 | 改动 | 现有测试 / 缺口 |
 |---|---|
-| `docs/`、`CODEBUDDY.md`、`README.md` 等文档 | `python tests/check_docs.py`（路径齐全 + 文档头八要素） |
+| `docs/`、`CODEBUDDY.md`、`README.md` 等文档 | `python tests/check_docs.py`（路径齐全 + 文档头八要素 + 当前任务卡与状态一致） |
 | `src/warp_gauge/canonical.py` | `tests/test_canonical.py` |
 | `src/warp_gauge/manifest.py` | `tests/test_manifest.py`（含重复 `impl_id` 冲突） |
 | `src/warp_gauge/environment.py` | 无直接单测；改 `probe` 字段时补测并跑 `.venv/bin/warp-gauge probe` |
@@ -271,17 +274,18 @@ sources/<build_artifact_id>/  # 外部构建运行时解包缓存（可重建）
 | `src/warp_gauge/cli.py` | 无直接单测；至少跑真实 `run` / `diagnose` / `candidate` / `build` / `serve` 并保留输出证据 |
 | `src/warp_gauge/adapters/` | `tests/test_correctness.py` + `tests/test_measure.py` + 真实 `run`；新实现不改核心代码 |
 | `web/src/format.ts` | `npm --prefix web test -- src/format.test.ts` |
-| `web/src/App.tsx` / `CoverageMap.tsx` / `charts.tsx` | `npm --prefix web test`（jsdom DOM 断言：水印、失败点、空态、导出入口、候选闸门 / 构建状态、覆盖地图切换、规则引导、本地 CUDA 元数据、公开报告入口、主题切换） |
+| `web/src/App.tsx` / `CoverageMap.tsx` / `charts.tsx` | `npm --prefix web test`（jsdom DOM 断言：水印、失败点、空态、导出入口、候选闸门 / 构建状态、覆盖地图切换、规则引导、本地 CUDA 元数据、构建日志查看、图表下钻、公开报告入口、主题切换）+ `npm --prefix web run test:e2e`（真实浏览器截图/视觉回归/下载断言）；改布局/交互后同步 `web/e2e/baselines/`（`WG_UPDATE_BASELINES=1` 刷新需人工核对截图） |
 | `web/src/export.ts` / `report.ts` / `guidance.ts` | `npm --prefix web test`（SVG 序列化与 private / closed 过滤；公开 HTML 报告构建；规则引导表） |
-| `src/warp_gauge/api.py` `/coverage` | `tests/test_api.py::test_coverage_map_is_read_only_and_filters_visibility` + `tests/test_api.py` 既有 API 可见性测试 |
-| `web/src/main.tsx` | `npm --prefix web run build`；真实浏览器截图 / 视觉回归登记 L17 |
+| `src/warp_gauge/api.py` `/coverage` 或 `/builds/{id}/log` | `tests/test_api.py::test_coverage_map_is_read_only_and_filters_visibility` / `tests/test_api.py::test_build_log_is_read_only_and_filters_visibility` + 既有 API 可见性测试 |
+| `web/src/main.tsx` / `styles.css` / `vite.config.ts` | `npm --prefix web run build` + `npm --prefix web test` + `npm --prefix web run test:e2e`（L17 已落地） |
 
 ### 4.5 测试与 CI 事实
 
 - `tests/conftest.py` 把 `src/` 插入 `sys.path`，pytest 不依赖 editable install；但 API 测试需要安装 `fastapi` / `httpx`。
 - `tests/test_correctness.py`、`tests/test_measure.py`、`tests/test_gemm.py`、`tests/test_activation.py`、`tests/test_norm.py`、`tests/test_rope.py`、`tests/test_fused_gemm.py`、`tests/test_sampling.py`、`tests/test_sampling_v2.py`、`tests/test_kv_cache.py`、`tests/test_quantization.py`、`tests/test_moe.py` 用 `pytest.importorskip("torch")`；CI 只装 `.[dev]`，不装 torch，整模块跳过；CUDA 用例再加 `skipif`。外部 CUTLASS 调用约定需要 `nvidia-cutlass-dsl==4.9.0`（`.[cutlass]`），单元测试通过 monkeypatch 避免依赖网络/DSL。`tests/test_local_cuda.py` 不依赖 torch/nvcc：构建流程通过 monkeypatch 模拟编译/验证，真实 CUDA 证据由手工 CLI 运行产生。
 - `CI=1` 只影响 `tests/check_docs.py` 跳过两个未入库输入件；`pytest` 仍全量收集，缺 torch 的模块自然跳过。
-- `web/vite.config.ts` 的 `test.environment` 默认 `node`；需要 DOM 的测试在文件首行加 `// @vitest-environment jsdom`（如 `web/src/App.test.tsx`）。
+- `web/vite.config.ts` 的 `test.environment` 默认 `node`；需要 DOM 的测试在文件首行加 `// @vitest-environment jsdom`（如 `web/src/App.test.tsx`）；覆盖率只统计 `src/**/*.{ts,tsx}`（排除测试文件）。
+- 浏览器级 E2E 使用 `playwright` 1.52.0（`web/e2e/ui.e2e.mjs`，独立于 vitest/CI）；截图与视觉回归基线提交在 `web/e2e/baselines/`，运行证据在 `tmp/stage10-evidence/browser/`。默认用 `tmp/stage9-runs/local-data` 真实证据，也可用 `WG_E2E_DATA` 指向其他真实目录；空态/错误态/失败态用 route fixture。脚本自动查找 `~/.cache/ms-playwright/chromium-*`；缺少系统库时可用 `WG_BROWSER_LIBS` 指向运行库目录。
 - **测试规模与覆盖率**：不作为长期结论；以当次 `pytest --collect-only -q` 与 `npm --prefix web run coverage` 输出为准。CI 的 Python 收集项少于本地（torch 模块整体跳过），两边数字不可直接对比。
 
 ## 5. 每阶段收尾
@@ -308,10 +312,10 @@ sources/<build_artifact_id>/  # 外部构建运行时解包缓存（可重建）
 
 权威来源是 `docs/状态.md`；这里只留干活会用到的指针，不复述明细。
 
-- 当前阶段：阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`）：本地 CUDA 源码/二进制接入与 FlashAttention forward-only bf16 受控构建成功，L1 关闭（范围：head_dim 64 / forward-only / bf16；fp16 在 `mha_base/large_magnitude` 门禁失败未放宽）；UI 门面强化完成；L4 / L11 接受不关闭；L2 / L3 / L5 / L6 / L8 / L9 / L10 保持关闭；L12–L19 按 D18 继续开发；阶段 10 UI 门面完善与交互体验收口任务卡已建待 `/start`；L7 结项审查按 D19 顺延至阶段 10 收尾后。阶段 8 已收尾（tag `v0.8.0`，代码/测试提交 `405b273` / `71dd1d4`）；阶段 7 已收尾（tag `v0.7.0`，代码/测试提交 `f4e5e30` / `134c006`）；阶段 6 已收尾（tag `v0.6.0`，代码/测试提交 `52b57dd`）。
+- 当前阶段：阶段 10 UI 门面完善与交互体验收口已收尾（2026-12-17，tag `v0.10.0`，代码/测试提交 `a28c24b` / `1a7fba0`）：真实浏览器审视/修复、L17 浏览器级测试/截图/视觉回归/下载断言已完成（10 张基线、3 个下载证据）；`/builds/{id}/log` 只读日志查看/下载完成并过滤私有；N6/N7 规则引导复测图、图表下钻/tooltip/图例与元数据展示完成；L17 关闭，L20 登记（负责人反馈 UI 后期再优化）；阶段 11 L7 结项审查任务卡已建待 `/start`，未开始下一阶段、未宣布完成。阶段 9 已收尾（2026-12-16，tag `v0.9.0`，L1 受控范围关闭）；阶段 8/7/6 已收尾。
 - 跨会话稳定性结论、成本账单：`—`（空态）。
 - 未获得 / 未实现：FlashAttention 完整构建（仅 forward-only head_dim<=64 / bf16；fp16 门禁失败未放宽；backward / dropout / alibi / softcap / local / 其他 head dim 被裁剪）、容器 digest、跨机稳定性、峰值带宽 / roofline；CUTLASS C++ 工具链（系统 nvcc 12.4 不支持 sm_120，基线走 `nvidia-cutlass-dsl==4.9.0`）；KV cache v2 / 量化扩展 / MoE v2；通信 / 多卡（L11 继续遗留，不申请云端、不伪造）。
 - 已装 `nsys 2026.6.1` / `ncu 2025.3.1`（`~/.local/bin`）；`ncu` 需 Windows 宿主开启 GPU 计数器权限；`diagnose --tool nsys|ncu` 已自动调用 / 解析，失败保留 `not_available + reason`（L8 已关闭）。
 - 本地 CUDA 工具链：系统 `nvcc 12.4.99` 不支持 sm_120；阶段 9 本地源码构建使用隔离 conda CUDA 12.8.93（`tmp/stage8-runs/l1/cuda128-conda`，`WARP_GAUGE_CUDA_HOME`），实际源码构建 / 二进制 / FlashAttention 证据见 `docs/记录/数据源手册.md` §3.9。
-- 测试项数、覆盖率、历史 tag 与验收报告见 `docs/状态.md` 与 `docs/记录/验收报告/`（阶段 9：pytest 187 / vitest 18，覆盖率 pytest 72%（4740 statements / 1335 missed）/ vitest 72.55% statements）。
+- 测试项数、覆盖率、历史 tag 与验收报告见 `docs/状态.md` 与 `docs/记录/验收报告/`（阶段 10 实测 2026-12-17：pytest 190 / vitest 19 / Playwright E2E 通过（10 截图 + 3 下载 + 视觉回归基线）；覆盖率 pytest 72%（4756 statements / 1335 missed）/ vitest 70.58% statements（62.27% branches / 67.16% functions）；`npm --prefix web run build` 通过；`check_docs.py` 通过）。
 - 开发期恢复依据：状态 + 规约 + 命令 + 任务卡；不依赖启动期输入件。

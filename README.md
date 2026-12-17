@@ -3,7 +3,7 @@
 **A Trustworthy LLM Kernel Lab** — 面向大模型算子的可信实验台。
 
 > **文件名**：README.md（固定，不带版本号）
-> **当前版本**：v0.19 · **对应 tag**：`v0.9.0` · **生成日期**：2026-12-16
+> **当前版本**：v0.20 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么安装、怎么跑、怎么贡献
@@ -22,8 +22,9 @@
 
 ## 当前状态
 
-**阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`），含负责人 2026-12-16 指令的 UI 门面强化；阶段 10 任务卡（UI 门面完善与交互体验收口）已建待 `/start`；L7 结项审查按 D19 顺延至阶段 10 收尾后；阶段 8 已收尾（tag `v0.8.0`，代码/测试提交 `405b273` / `71dd1d4`）。** 阶段 9 新增本地 CUDA 算子接入：源码模式用隔离 CUDA 12.8 工具链固定编译 PyTorch CUDA 扩展，记录源码树/包含目录 hash、`nvcc` / torch 版本、编译参数、`artifact_hash`、`builder_digest` 与失败日志；二进制模式登记预编译 `.so`（hash / ELF / PyInit / 冒烟校验，标注 `binary_only_weaker`）；候选默认 `private` 且仍须人工 `approved`；首批支持 `attention` / `gemm` / `activation` 调用约定，自写 SiLU / GEMM CUDA 示例与 FlashAttention 固定 commit `49774b31…` forward-only head_dim 64 bf16 受控构建均通过门禁并产生真实 timing RunRecord；FlashAttention fp16 在 `mha_base / large_magnitude` 门禁失败（未放宽容差），最终 manifest 仅声明 `bf16`；L1 在受控范围内关闭，L4 / L11 接受不关闭，L12–L19 按决策台账 D18 记录继续遗留后期开发。UI 门面新增现代化设计系统（深浅色主题、响应式、卡片化布局）、组件覆盖地图（`/coverage`）、诊断规则引导、候选未复现声称值展示、本地 CUDA 构建元数据展示、公开 HTML 可引用报告导出；阶段 10 任务卡已建（UI 门面完善与交互体验收口，含 L17），L7 结项审查按 D19 顺延至阶段 10 收尾后，审查通过并获负责人确认前不宣布项目完成。阶段 8 的 Nsight 自动接入与采样 v2、阶段 7 的 KV cache / 量化 / MoE、阶段 6 的五组件、L9 外部固定 commit 源构建、cuBLAS / CUTLASS 基线、正确性门禁、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出、timeline 诊断与候选 / 人工闸门 / 隔离构建链路保持可用。
+**阶段 10 UI 门面完善与交互体验收口已收尾（2026-12-17，tag `v0.10.0`，代码/测试提交 `a28c24b` / `1a7fba0`）：真实浏览器审视与修复、L17（Playwright 浏览器级测试 / 10 张截图与视觉回归基线 / 导出下载断言）、只读构建日志 `/builds/{id}/log` 查看/下载（private / closed 过滤）、规则引导复测图与图皮下钻、候选/构建/本地 CUDA 结构化元数据；L17 关闭；L20 登记（负责人 2026-12-17 反馈当前 UI 后期再优化）；阶段 11 L7 结项审查任务卡已建待 `/start`。** 阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`），含负责人 2026-12-16 指令的 UI 门面强化与本地 CUDA 接入；阶段 8 已收尾（tag `v0.8.0`，代码/测试提交 `405b273` / `71dd1d4`）。 阶段 9 新增本地 CUDA 算子接入：源码模式用隔离 CUDA 12.8 工具链固定编译 PyTorch CUDA 扩展，记录源码树/包含目录 hash、`nvcc` / torch 版本、编译参数、`artifact_hash`、`builder_digest` 与失败日志；二进制模式登记预编译 `.so`（hash / ELF / PyInit / 冒烟校验，标注 `binary_only_weaker`）；候选默认 `private` 且仍须人工 `approved`；首批支持 `attention` / `gemm` / `activation` 调用约定，自写 SiLU / GEMM CUDA 示例与 FlashAttention 固定 commit `49774b31…` forward-only head_dim 64 bf16 受控构建均通过门禁并产生真实 timing RunRecord；FlashAttention fp16 在 `mha_base / large_magnitude` 门禁失败（未放宽容差），最终 manifest 仅声明 `bf16`；L1 在受控范围内关闭，L4 / L11 接受不关闭，L12–L19 按决策台账 D18 记录继续遗留后期开发。UI 门面新增现代化设计系统（深浅色主题、响应式、卡片化布局）、组件覆盖地图（`/coverage`）、诊断规则引导、候选未复现声称值展示、本地 CUDA 构建元数据展示、公开 HTML 可引用报告导出；阶段 10 在此基础上完成 UI 收口、L17、构建日志只读入口与交互深化（tag `v0.10.0`）；L7 结项审查由阶段 11 任务卡执行，审查通过并获负责人确认前不宣布项目完成。阶段 8 的 Nsight 自动接入与采样 v2、阶段 7 的 KV cache / 量化 / MoE、阶段 6 的五组件、L9 外部固定 commit 源构建、cuBLAS / CUTLASS 基线、正确性门禁、append-only RunRecord、ViewMetric / 稳定性派生、ChartSpec 图表、只读 API、React 图表与 SVG 导出、timeline 诊断与候选 / 人工闸门 / 隔离构建链路保持可用。
 
+- 阶段 10 实测（2026-12-17，真实数据浏览器验证）：Playwright 1.52.0 E2E 在 `tmp/stage9-runs/local-data` 与 `tmp/stage8-runs/data` 通过；10 张截图视觉回归基线与 3 个下载证据（真实构建 `build.log`、公开 HTML 报告、公开 SVG）；pytest 190 / vitest 19；真实浏览器发现并修复对比图标签重叠、图例不可见、网格拉伸、移动端图表可读性与 favicon 404。
 - 阶段 9 实测（单会话协议冒烟，RTX 5060 Laptop 8GB，均经人工闸门与构建产物测量，500 样本 / 5 轮）：本地 CUDA 源码 SiLU（`examples/local_cuda/silu.cu`，构建 `1d2cf9f8…`，`artifact_hash=b5489f29…`）中位 `0.011664 ms`；同一 `.so` 二进制模式登记（构建 `216ee949…`）中位 `0.037488 ms`；本地 CUDA GEMM 示例（`examples/local_cuda/gemm.cu`，fp32 `gemm_odd`，构建 `168599b0…`）中位 `0.011136 ms`；FlashAttention forward-only bf16（构建 `5ecff6d6…`，`artifact_hash=1de82556…`，manifest 仅 `bf16`）中位 `0.019952 ms`、p95 `0.056371 ms`（`run_id=01a27f22-6ed8-7d32-b2dc-18974fbb75cc`）。FlashAttention fp16 两次受控构建均因 `mha_base / large_magnitude` 最大绝对差 `0.0078125` 未过门禁，未放宽阈值，证据保留于 `tmp/stage9-runs/data/`。
 - 阶段 8 实测（单会话协议冒烟，RTX 5060 Laptop 8GB）：采样 v2 `sampling_v2` `triton_sampling_v2@1`（fp32 `sample_v2_mixed`，500 样本 / 5 轮）中位 `0.049888 ms`、p95 `0.072330 ms`；sampling v1 复跑中位 `0.026736 ms` 不回归。诊断真实采集：`nsys 2026.6.1` 100 次 kernel `kernel_time_share=0.8170`、`launch_overhead=0.011857 ms/iteration`；`ncu 2025.3.1` `_attention_fwd` `duration_ms=0.122624`、Compute 14.55%、Memory 25.24%、Occupancy 8.33%。
 - L1 FlashAttention（2026-12-16，阶段 9 受控范围内关闭）：固定 commit `49774b31…` / PyPI sdist `flash_attn-2.8.3.post2.tar.gz`（sha256 `d0f9f0b0…`，BSD-3-Clause）经 `examples/local_cuda/prepare_flash_attention_forward.py` 受控裁剪为 forward-only head_dim 64 源码，隔离 CUDA 12.8.93 固定参数编译，候选 `dab4a335…` → 人工 `approved` → 构建 `5ecff6d6…` → bf16 门禁全通过 → timing；fp16 两次尝试均在 `mha_base / large_magnitude` 失败（最大绝对差 `0.0078125`，未放宽），最终 manifest 仅声明 `bf16`；backward / dropout / alibi / softcap / local / 其他 head dim 被裁剪，完整构建仍属后续增强。
@@ -33,7 +34,7 @@
 - 阶段 4 候选：FlashAttention 固定 commit `b4a674a` 因 py311/cu128 无二进制 wheel 被人工拒绝；本地 Triton 固定 commit `fc26be9` 被批准，构建产物 `34d9f5c5…` 完成后通过门禁并入库（500 样本 / 5 轮，中位 0.08496 ms）。
 - 阶段 2 实测：4 个会话 × 2 实现 × 500 样本 / 5 轮；覆盖 2 个日历日期（2026-12-11 ×3、2026-12-12 ×1），稳定性 `available`（反转率 0、Spearman/Kendall 1.0）。
 - 阶段 3 诊断：1 条真实 `cuda_events` timeline（100 样本，warmup 25）；`kernel_time_share=0.8940`、`launch_overhead=0.018165 ms/iteration`，两条规则均命中。阶段 8 起 `diagnose --tool nsys|ncu` 已自动调用 / 解析 Nsight 报告（失败保留 `not_available + reason`）。
-- 代码 tag：`v0.9.0`（阶段 9，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`，tag 指向 `633f0c2`）；`v0.8.0` 为阶段 8，`v0.7.0` 为阶段 7，`v0.6.0` 为阶段 6，`v0.5.0` 为阶段 5；阶段 10 UI 门面完善与交互体验收口任务卡已建（L7 顺延至阶段 10 收尾后）。
+- 代码 tag：`v0.10.0`（阶段 10，代码/测试提交 `a28c24b` / `1a7fba0`，tag 指向 `1a7fba0`）；`v0.9.0` 为阶段 9，`v0.8.0` 为阶段 8，`v0.7.0` 为阶段 7，`v0.6.0` 为阶段 6，`v0.5.0` 为阶段 5；阶段 11 L7 结项审查任务卡已建待 `/start`。
 - 平台命令：`warp-gauge probe` / `run` / `diagnose` / `serve` / `candidate` / `build` 已可用；`run` 支持 `attention_smoke.json`、`gemm_smoke.json`、`kv_cache_smoke.json`、`quantization_smoke.json`、`moe_smoke.json`、`sampling_v2_smoke.json`、`attention_bf16_smoke.json`、`local_cuda_gemm_smoke.json` 以及激活 / Norm / RoPE / 融合 GEMM / 采样 v1 recipe；`/charts` 支持 `component` 过滤（含 `activation` / `norm` / `rope` / `fused_gemm` / `sampling` / `sampling_v2` / `kv_cache` / `quantization` / `moe`）；系统 `nvcc` 12.4 不支持 sm_120，本地 CUDA 源码构建使用隔离 CUDA 12.8（`WARP_GAUGE_CUDA_HOME`，阶段 9 实测 `tmp/stage8-runs/l1/cuda128-conda` 前缀），CUTLASS 基线走 `nvidia-cutlass-dsl==4.9.0`（`pip install -e '.[cutlass]'`）。
 
 
@@ -96,6 +97,9 @@ npm --prefix web test
 npm --prefix web run coverage
 npm --prefix web run build
 npm --prefix web run dev -- --host 127.0.0.1
+# 浏览器级 E2E（Playwright 1.52.0；需 Chromium：npx playwright install chromium，或用 WG_CHROMIUM_PATH 指定；
+# 脚本自动拉起 serve 8000 + Vite 5173；默认真实证据 tmp/stage9-runs/local-data，可用 WG_E2E_DATA 覆盖）
+npm --prefix web run test:e2e
 ```
 
 负责人本地完整文档校验使用不带 `CI=1` 的 `python tests/check_docs.py`，要求两个未入库输入件存在；CI 模式显式跳过输入件，不替代本地完整校验。
@@ -213,6 +217,8 @@ npm --prefix web run dev -- --host 127.0.0.1
 
 阶段 9 UI 门面强化（2026-12-16）：新增组件覆盖地图（覆盖 / 仅失败 / 未运行、实现数、成功 / 失败记录，点击切换组件）、顶部 KPI 概览与分区导航、诊断规则指引（命中规则时给出建议观察计数器 / 排查下一步 / 复测图）、候选声称值 `unreproduced` 展示与本地 CUDA 构建元数据、公开 HTML 可引用报告导出（从公开 API 生成，过滤 private / closed）、深浅色主题切换、响应式与可访问性样式；图表继续保留水印、失败点与单图 SVG 导出。阶段 9 前端 18 项 vitest（新增报告构建 / 覆盖地图 / 规则引导 / 本地 CUDA 展示）。
 
+阶段 10 UI 门面完善与交互体验收口（2026-12-17）：真实浏览器审视与修复；规则引导增加复测图锚点（`#chart-*`），图表 Pareto 点 / 对比条 / 热力单元格可点击或键盘选中查看详情与来源记录，失败记录联动诊断筛选；候选 / 构建 / 本地 CUDA 结构化元数据展示；构建卡新增只读「查看构建日志 / 下载 build.log」（`GET /builds/{id}/log`，private / closed 默认过滤）；新增 Playwright 浏览器级 E2E（10 张截图视觉回归基线、3 个下载断言、桌面/移动与深浅色、空态/错误态/失败态）；移动端图表内部可横向滚动保证可读性；前端 vitest 19 项。
+
 阶段 3 诊断区读取 `/diagnosis`：展示工具、窗口、规则命中、证据引用与归因文本；工具缺失显示 `not_available + reason`，没有诊断记录显示 `not_run`；从血缘图和运行表的「下钻」按 `run_id` 过滤。timeline / profiling 数字只在诊断区展示，不进入验收对比图。
 
 阶段 4 候选区读取 `/candidates`、`/builds`：展示来源、许可、固定 commit、可见性、闸门状态与拒绝原因、构建状态与原因；`not_run` / `rejected` / `skipped` 空态可见。候选区不进入 SVG 导出。
@@ -244,11 +250,13 @@ npm --prefix web run dev -- --host 127.0.0.1
 | FlashAttention 受控准备 | `python examples/local_cuda/prepare_flash_attention_forward.py <flash_attn-2.8.3.post2.tar.gz> tmp/stage9-runs/flash-forward-src` |
 | 只读 API | `.venv/bin/warp-gauge serve --data tmp/runs` |
 | 候选 / 构建 API | `curl 'http://127.0.0.1:8000/candidates?include_private=true'` / `curl 'http://127.0.0.1:8000/builds?include_private=true'` |
+| 构建日志 API（只读） | `curl 'http://127.0.0.1:8000/builds/<build_id>/log?include_private=true'`（默认过滤 private / closed；不暴露源码 / 二进制） |
 | 图表 API | `curl 'http://127.0.0.1:8000/charts?include_private=true'`；按组件 `curl 'http://127.0.0.1:8000/charts?component=gemm&include_private=true'` |
 | 诊断 API | `curl 'http://127.0.0.1:8000/diagnosis?include_private=true&rule_id=launch_overhead'` |
 | 组件覆盖地图 API | `curl 'http://127.0.0.1:8000/coverage?include_private=true'`（只读派生；默认过滤 private / closed） |
 | 公开报告导出 | 前端顶部「导出公开报告（HTML）」；从公开 API 生成，含 run_id / record_hash / chart_id / 失败点 |
 | 前端测试 / 覆盖率 / 构建 | `npm --prefix web test` / `npm --prefix web run coverage` / `npm --prefix web run build` |
+| 浏览器级 E2E / 视觉回归 | `npm --prefix web run test:e2e`（默认真实证据 `tmp/stage9-runs/local-data`；`WG_UPDATE_BASELINES=1` 刷新 `web/e2e/baselines/`；`WG_E2E_DATA` 指定其他真实目录） |
 | 前端开发服务器 | `npm --prefix web run dev -- --host 127.0.0.1`（需先启动 `serve`） |
 | 阶段开工 | `/start` |
 | 阶段收尾 | `/end` |
