@@ -11,6 +11,7 @@
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="python"/>
   <img src="https://img.shields.io/badge/node-20%20LTS-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" alt="node"/>
   <img src="https://img.shields.io/badge/tests-pytest%20190%20%C2%B7%20vitest%2019-brightgreen?style=flat-square" alt="tests"/>
+  <img src="https://img.shields.io/badge/coverage-pytest%2072%25%20%C2%B7%20vitest%2070.58%25-yellowgreen?style=flat-square" alt="coverage"/>
   <img src="https://img.shields.io/github/actions/workflow/status/tochikoma777/WarpGauge/pr-smoke.yml?style=flat-square&label=CI" alt="CI"/>
 </p>
 
@@ -19,7 +20,7 @@
   <a href="#核心特性">核心特性</a> ·
   <a href="#工作流">工作流</a> ·
   <a href="#文档">文档</a> ·
-  <a href="CONTRIBUTING.md">参与贡献</a>
+  <a href="#贡献">贡献</a>
 </p>
 
 </div>
@@ -76,6 +77,18 @@ npm --prefix web ci
 
 # 3. 另开终端启动前端，打开 http://127.0.0.1:5173
 npm --prefix web run dev -- --host 127.0.0.1
+```
+
+示例输出（节选，单会话协议冒烟）：
+
+```text
+gate: passed
+adapter_version: sdpa_math_wrapper@1
+run_id: 01a265a7-5157-72a1-9830-3b460943ceb9
+sample_count: 500
+round_count: 5
+median_ms: 0.155200
+p95_ms: 0.211181
 ```
 
 单会话结果只证明协议链路；跨会话 / 跨机稳定性边界见 [`docs/状态.md`](docs/状态.md) 与文末[更多参考](#更多参考)。
@@ -138,9 +151,45 @@ npm --prefix web run test:e2e          # Playwright 浏览器级 E2E（需先准
 
 更多开发约定见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 与 [`CODEBUDDY.md`](CODEBUDDY.md)。
 
+## 贡献
+
+欢迎通过 GitHub Issues / Pull Request 参与：
+
+- **问题反馈**：请附环境信息（GPU / SM / 驱动 / Python / PyTorch / Triton 版本）、复现命令、期望结果与实际结果；涉及测量数据请附 `run_id` 或错误摘要。
+- **提交 PR**：先阅读 [`CONTRIBUTING.md`](CONTRIBUTING.md) 与 [`CODEBUDDY.md`](CODEBUDDY.md)，改动后至少通过文档校验、相关 pytest 与前端测试 / 构建。
+- **适合上手**：文档勘误、测试补充、组件配方与前端可读性改进；具体可从 GitHub Issues 中挑选。
+- **红线**：不跳过正确性门禁、不伪造版本 / 指标 / 构建结果、不静默删除失败记录、不泄露私有实现。
+
 ---
 
 ## 更多参考
+
+<details>
+<summary><b>架构与设计</b></summary>
+
+<br/>
+
+```text
+src/warp_gauge/        契约 / 门禁 / 测量 / append-only 记录 / 视图 / 图表 / 诊断 / 检索 / 构建 / API / CLI
+  adapters/            Triton / cuBLAS / 本地 CUDA 适配器
+web/                   React + Vite + TypeScript 可视化与 Playwright E2E
+recipes/               可复现实验配方
+examples/local_cuda/   本地 CUDA 示例与 FlashAttention 受控构建脚本
+tests/                 pytest 与零依赖文档校验
+docs/                  需求 / 决策 / 设计 / 状态 / 数据源 / 验收报告
+```
+
+**核心不变量**
+
+- 正确性门禁不可跳过；未声明 dtype / shape 记 `skipped + reason`，不算通过。
+- `RunRecord` append-only；ViewMetric / ChartSpec / DiagnosticReport 由记录派生，不回写原始记录。
+- timing / timeline / profiling 三类运行分列，剖析数字不进入验收对比表。
+- private / closed 默认不进公开列表、公开导出与公开报告；失败 / 中断 / 拒绝记录保留原因。
+- 作者声称值只作候选卡元数据并强制标 `unreproduced`；候选必须经人工 `approved` 才能构建。
+
+完整契约与模块说明见 [`docs/设计方案.md`](docs/设计方案.md)。
+
+</details>
 
 <details>
 <summary><b>支持的组件与实现</b></summary>
@@ -196,6 +245,28 @@ npm --prefix web run test:e2e          # Playwright 浏览器级 E2E（需先准
 </details>
 
 <details>
+<summary><b>常见问题</b></summary>
+
+<br/>
+
+**为什么页面 / API 看不到本地 CUDA 的候选、构建或运行？**
+本地 CUDA 候选默认 `visibility=private`。API 查询需显式带 `include_private=true`（页面本地视图同理）；公开 SVG / HTML 报告始终过滤 private / closed。
+
+**没有 GPU 能运行什么？**
+可以运行文档校验（`CI=1 python3 tests/check_docs.py`）、CPU 相关 pytest 与前端测试；GPU 相关测试模块通过 `importorskip` 自动跳过。`warp-gauge run` 的真实计时需要 NVIDIA GPU 与 PyTorch / Triton。
+
+**为什么 FlashAttention fp16 没有结果？**
+fp16 在 `mha_base / large_magnitude` 门禁失败（`max_abs_diff=0.0078125`），未放宽容差，最终 manifest 仅声明 bf16；失败证据保留在数据源手册与本地数据目录。
+
+**需要什么 CUDA / Node 版本？**
+Python 3.11；前端使用 Node.js 20 LTS（当前实测环境也为 Node 18.19.1）；RTX 5060 / sm_120 使用 PyTorch cu128 wheel；本地 CUDA 源码构建需要隔离 CUDA ≥ 12.8（`WARP_GAUGE_CUDA_HOME`），系统 `nvcc 12.4` 不支持 sm_120。
+
+**数据存在哪里？如何更新视觉回归基线？**
+运行数据默认写入 `--data` 指定目录（如 `tmp/runs`），`tmp/` 被 git 忽略；截图基线在 `web/e2e/baselines/`。人工核对截图后，可用 `WG_UPDATE_BASELINES=1 npm --prefix web run test:e2e` 更新基线；`WG_E2E_DATA` 可指定其他真实数据目录。
+
+</details>
+
+<details>
 <summary><b>边界与路线图</b></summary>
 
 <br/>
@@ -221,5 +292,7 @@ npm --prefix web run test:e2e          # Playwright 浏览器级 E2E（需先准
 ## 许可证与声明
 
 [Apache-2.0](LICENSE) · WarpGauge 与 `warpdotdev/Warp` 及 NVIDIA Warp / `warp-lang` 无关联。
+
+感谢 PyTorch、Triton、FastAPI、React、Vite、TypeScript、Vitest、Playwright 等开源项目，以及被接入比较的 FlashAttention、CUTLASS、VeOmni 等实现（遵循各自许可证）。
 
 <p align="center"><sub>问题与建议：<a href="https://github.com/tochikoma777/WarpGauge/issues">GitHub Issues</a></sub></p>
