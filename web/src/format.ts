@@ -27,6 +27,13 @@ export function formatRatio(value: number | null | undefined): string {
   return value.toFixed(3);
 }
 
+export function formatWindow(filter: Record<string, unknown>): string {
+  const parts = Object.entries(filter).map(
+    ([key, value]) => `${key}=${String(value)}`,
+  );
+  return parts.length > 0 ? parts.join(" · ") : "—";
+}
+
 export function formatWatermark(watermark: Watermark): string {
   const protocols = watermark.protocol_ids.length
     ? watermark.protocol_ids.map(shortHash).join(", ")
