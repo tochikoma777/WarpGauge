@@ -110,6 +110,9 @@ def check_task_card(root: Path = ROOT) -> list[str]:
     state_text = state_path.read_text(encoding="utf-8", errors="replace")
     match = re.search(r"^\|\s*当前阶段任务卡\s*\|\s*`([^`]+)`", state_text, re.M)
     if not match:
+        # 收尾后暂无当前阶段任务卡时，状态表以「—」显式登记
+        if re.search(r"^\|\s*当前阶段任务卡\s*\|\s*—", state_text, re.M):
+            return []
         return ["状态.md 缺少「当前阶段任务卡」路径"]
     rel = match.group(1)
     card_path = root / rel
