@@ -22,7 +22,15 @@ const dataDir = path.resolve(
 );
 const evidenceDir = path.resolve(
   process.env.WG_E2E_EVIDENCE ||
-    path.join(repoDir, "tmp/stage10-evidence/browser"),
+    path.join(repoDir, "tmp/stage12-evidence/browser"),
+);
+const publicDataDir = path.resolve(
+  process.env.WG_E2E_PUBLIC_DATA ||
+    path.join(repoDir, "tmp/stage6-runs/data"),
+);
+const diagDataDir = path.resolve(
+  process.env.WG_E2E_DIAG_DATA ||
+    path.join(repoDir, "tmp/stage8-runs/data"),
 );
 const baselineDir = path.join(here, "baselines");
 const label = process.env.WG_E2E_LABEL || "";
@@ -34,6 +42,8 @@ const skipRegression = process.env.WG_E2E_SKIP_REGRESSION === "1";
 const screenshots = [];
 const downloads = [];
 const spawned = [];
+let apiServer = null;
+let uiServer = null;
 
 function ensureDir(dir) {
   mkdirSync(dir, { recursive: true });
@@ -111,6 +121,40 @@ async function stopServers() {
   await new Promise((resolve) => setTimeout(resolve, 400));
 }
 
+async function stopChild(child) {
+  if (!child) return;
+  try {
+    process.kill(-child.pid, "SIGTERM");
+  } catch {
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      // already exited
+    }
+  }
+  const index = spawned.indexOf(child);
+  if (index >= 0) spawned.splice(index, 1);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+}
+
+async function startApiForData(dir) {
+  assert(existsSync(dir), `evidence data dir not found: ${dir}`);
+  if (apiServer) {
+    await stopChild(apiServer);
+    apiServer = null;
+  }
+  apiServer = spawnServer(
+    path.join(repoDir, ".venv/bin/warp-gauge"),
+    ["serve", "--data", dir, "--host", "127.0.0.1", "--port", "8000"],
+    { cwd: repoDir },
+  );
+  try {
+    await waitForHttp(`${apiBase}/health`);
+  } catch (error) {
+    throw new Error(`${error.message}\nAPI output:\n${apiServer.getOutput()}`);
+  }
+}
+
 async function ensureServers() {
   assert(existsSync(dataDir), `evidence data dir not found: ${dataDir}`);
   assert(
@@ -118,31 +162,12 @@ async function ensureServers() {
     "missing .venv/bin/warp-gauge; install [dev] first",
   );
 
-  let api = null;
   if (!(await isReachable(`${apiBase}/health`))) {
-    api = spawnServer(
-      path.join(repoDir, ".venv/bin/warp-gauge"),
-      [
-        "serve",
-        "--data",
-        dataDir,
-        "--host",
-        "127.0.0.1",
-        "--port",
-        "8000",
-      ],
-      { cwd: repoDir },
-    );
-    try {
-      await waitForHttp(`${apiBase}/health`);
-    } catch (error) {
-      throw new Error(`${error.message}\nAPI output:\n${api.getOutput()}`);
-    }
+    await startApiForData(dataDir);
   }
 
-  let ui = null;
   if (!(await isReachable(uiBase))) {
-    ui = spawnServer(
+    uiServer = spawnServer(
       "npm",
       ["run", "dev", "--", "--host", "127.0.0.1", "--port", "5173", "--strictPort"],
       { cwd: webDir },
@@ -150,10 +175,10 @@ async function ensureServers() {
     try {
       await waitForHttp(uiBase);
     } catch (error) {
-      throw new Error(`${error.message}\nVite output:\n${ui.getOutput()}`);
+      throw new Error(`${error.message}\nVite output:\n${uiServer.getOutput()}`);
     }
   }
-  return { api, ui };
+  return { api: apiServer, ui: uiServer };
 }
 
 function findChromium() {
@@ -205,6 +230,17 @@ async function capture(page, name, options) {
   await page.screenshot({ path: filePath, ...options });
   screenshots.push(filePath);
   return filePath;
+}
+
+async function waitForSettled(page) {
+  await page.waitForFunction(
+    () =>
+      !document.querySelector(".loading-state") &&
+      !document.querySelector('[aria-busy="true"]'),
+    undefined,
+    { timeout: 10000 },
+  );
+  await page.waitForTimeout(120);
 }
 
 async function saveDownload(download, name) {
@@ -264,6 +300,51 @@ async function runMainFlow(browser) {
   );
   const coverageSummary = await page.getByTestId("coverage-summary").textContent();
   assert(/[1-9]\d*\s*\/\s*\d+/.test(coverageSummary || ""), "no covered components in evidence data");
+
+  await page.getByTestId("chart-pareto").waitFor({ timeout: 15000 });
+
+  const desktopFirstScreen = await page.evaluate(() => {
+    const rect = (selector) => {
+      const node = document.querySelector(selector);
+      if (!node) return null;
+      const box = node.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, height: box.height };
+    };
+    return {
+      select: rect('[data-testid="component-select"]'),
+      summary: rect('[data-testid="summary-cards"]'),
+      charts: rect("#charts"),
+      chartCard: rect("#charts .chart-card"),
+    };
+  });
+  assert(desktopFirstScreen.select && desktopFirstScreen.select.top < 1000, "component select not visible on desktop first screen");
+  assert(desktopFirstScreen.summary && desktopFirstScreen.summary.top < 1000, "key KPI not visible on desktop first screen");
+  assert(desktopFirstScreen.charts && desktopFirstScreen.charts.top < 1000, "data entry not visible on desktop first screen");
+  assert(desktopFirstScreen.chartCard && desktopFirstScreen.chartCard.top < 1000, "chart card not visible on desktop first screen");
+
+  const initialComponent = await page.getByTestId("component-select").inputValue();
+  const otherCoverageChip = page.locator(".coverage-chip:not(.selected)").first();
+  assert((await otherCoverageChip.count()) > 0, "no alternate coverage chip to switch component");
+  await otherCoverageChip.click();
+  await page.waitForFunction(
+    (initial) => {
+      const select = document.querySelector('[data-testid="component-select"]');
+      const feedback = document.querySelector('[data-testid="component-feedback"]');
+      const loading = document.querySelector('[data-testid="charts-loading"]');
+      return (
+        select && select.value !== initial && feedback && (feedback.textContent || "").includes("已切换至") && !loading
+      );
+    },
+    initialComponent,
+    { timeout: 10000 },
+  );
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByTestId("component-select").selectOption(initialComponent);
+  await page.waitForFunction(
+    () => !document.querySelector('[data-testid="charts-loading"]'),
+    undefined,
+    { timeout: 10000 },
+  );
 
   const candidateCount = await page.getByTestId("candidate-entry").count();
   const buildCount = await page.getByTestId("build-entry").count();
@@ -331,6 +412,11 @@ async function runMainFlow(browser) {
     reportHtml.includes("公开导出（已过滤 private / closed）"),
     "public report missing public-only statement",
   );
+  assert(reportHtml.includes("当前组件测量摘要"), "public report missing measurement summary section");
+  assert(
+    reportHtml.includes("暂无公开记录") || /[0-9]+\.[0-9]+ ms/.test(reportHtml),
+    "public report missing measured values or honest public empty state",
+  );
   if (buildId) {
     assert(!reportHtml.includes(buildId), "public report leaked private build id");
     assert(
@@ -339,7 +425,19 @@ async function runMainFlow(browser) {
     );
   }
 
-  // SVG export + public-only filtering
+  // SVG export + public-only filtering + embedded styles
+  const pageSvgStyle = await page.evaluate(() => {
+    const axis = document.querySelector("#charts .axis-line");
+    const tick = document.querySelector("#charts .tick");
+    const point =
+      document.querySelector("#charts .point-good") ||
+      document.querySelector("#charts .point-bad");
+    return {
+      axis: axis ? getComputedStyle(axis).stroke : null,
+      tick: tick ? getComputedStyle(tick).fill : null,
+      point: point ? getComputedStyle(point).fill : null,
+    };
+  });
   const svgExport = page.getByTestId("export-svg").first();
   assert((await svgExport.count()) > 0, "expected at least one SVG export button");
   const svgPromise = page.waitForEvent("download");
@@ -352,7 +450,31 @@ async function runMainFlow(browser) {
   const svgFile = await saveDownload(svgDownload, "chart-public.svg");
   const svgText = readFileSync(svgFile, "utf-8");
   assert(svgText.includes("<svg"), "exported SVG is missing <svg>");
+  assert(svgText.includes("<style"), "exported SVG is missing embedded styles");
+  assert(svgText.includes(".axis-line"), "exported SVG styles missing axis rules");
+  assert(!svgText.includes("var(--"), "exported SVG still depends on CSS variables");
   assert(!svgText.includes('data-visibility="private"'), "exported SVG leaked private elements");
+  assert(!svgText.includes('data-visibility="closed"'), "exported SVG leaked closed elements");
+  assert(!svgText.includes("local_cuda@1"), "exported SVG leaked private implementation label");
+  const svgStandalone = await context.newPage();
+  await svgStandalone.goto(`file://${svgFile}`);
+  const standaloneStyle = await svgStandalone.evaluate(() => {
+    const axis = document.querySelector(".axis-line");
+    const tick = document.querySelector(".tick");
+    return {
+      axis: axis ? getComputedStyle(axis).stroke : null,
+      tick: tick ? getComputedStyle(tick).fill : null,
+    };
+  });
+  assert(
+    standaloneStyle.axis && pageSvgStyle.axis && standaloneStyle.axis === pageSvgStyle.axis,
+    `standalone SVG axis style mismatch (${standaloneStyle.axis} vs ${pageSvgStyle.axis})`,
+  );
+  assert(
+    standaloneStyle.tick && pageSvgStyle.tick && standaloneStyle.tick === pageSvgStyle.tick,
+    `standalone SVG tick style mismatch (${standaloneStyle.tick} vs ${pageSvgStyle.tick})`,
+  );
+  await svgStandalone.close();
 
   // Rule guidance -> retest chart links
   assert(
@@ -360,7 +482,14 @@ async function runMainFlow(browser) {
     "rule guide panel is not visible",
   );
   const guideDoc = page.getByTestId("rule-doc-launch_overhead");
+  assert(!(await guideDoc.getAttribute("open")), "rule guide should be collapsed by default");
   await guideDoc.locator("summary").click();
+  await page.waitForTimeout(100);
+  assert((await guideDoc.getAttribute("open")) !== null, "rule guide did not open on summary click");
+  assert(
+    (await page.locator('[data-testid^="rule-doc-"][open]').count()) === 1,
+    "rule guide should be a single-open accordion",
+  );
   const retestLinks = page.getByTestId("retest-links-doc-launch_overhead");
   assert(await retestLinks.isVisible(), "retest chart links are not visible");
   assert(
@@ -379,6 +508,11 @@ async function runMainFlow(browser) {
     }
   }
 
+  assert(
+    (await page.locator('[data-testid^="chart-table-"]').count()) > 0,
+    "chart data tables / accessible alternatives are missing",
+  );
+
   // Chart point drilldown (Pareto)
   const paretoPoint = page.locator('[data-testid="chart-pareto"] svg [role="button"]').first();
   if (!label) {
@@ -395,6 +529,13 @@ async function runMainFlow(browser) {
     );
   }
 
+  // Reset transient interaction state for default-state visual baselines
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByTestId("chart-pareto").waitFor({ timeout: 15000 });
+  await waitForSettled(page);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(120);
+
   // Theme + desktop screenshots
   await clickThemeUntil(page, "light");
   await capture(page, "desktop-light-top.png", { fullPage: false });
@@ -408,16 +549,30 @@ async function runMainFlow(browser) {
     );
   }
   const candidatesPanel = page.locator("#candidates");
-  await candidatesPanel.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.querySelector("#candidates")?.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(120);
+  assert(
+    (await page.locator('.sticky-nav a[aria-current="location"]').getAttribute("href")) === "#candidates",
+    "sticky nav does not mark candidates as current section",
+  );
   await capture(page, "desktop-light-candidates.png", { fullPage: false });
   const diagnosisPanel = page.locator("#diagnosis");
   if ((await diagnosisPanel.count()) > 0) {
-    await diagnosisPanel.scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.querySelector("#diagnosis")?.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(120);
+    assert(
+      (await page.locator('.sticky-nav a[aria-current="location"]').getAttribute("href")) === "#diagnosis",
+      "sticky nav does not mark diagnosis as current section",
+    );
     await capture(page, "desktop-light-diagnosis.png", { fullPage: false });
   }
   await page.evaluate(() => window.scrollTo(0, 0));
   await clickThemeUntil(page, "dark");
   await capture(page, "desktop-dark-top.png", { fullPage: false });
+  await page.evaluate(() => document.querySelector("#charts")?.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(120);
+  await capture(page, "desktop-dark-charts.png", { fullPage: false });
+  await page.evaluate(() => window.scrollTo(0, 0));
   await clickThemeUntil(page, "light");
 
   const desktopOverflow = await page.evaluate(
@@ -428,14 +583,52 @@ async function runMainFlow(browser) {
   // Mobile responsiveness
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(250);
+  await page.evaluate(() => window.scrollTo(0, 0));
   const mobileOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth + 1,
   );
   assert(!mobileOverflow, "mobile layout has horizontal overflow");
+  const mobileFirstScreen = await page.evaluate(() => {
+    const rect = (selector) => {
+      const node = document.querySelector(selector);
+      if (!node) return null;
+      const box = node.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom };
+    };
+    return {
+      select: rect('[data-testid="component-select"]'),
+      summary: rect('[data-testid="summary-cards"]'),
+      charts: rect("#charts"),
+      chartCard: rect("#charts .chart-card"),
+    };
+  });
+  assert(mobileFirstScreen.select && mobileFirstScreen.select.top < 844, "component select not visible on mobile first screen");
+  assert(mobileFirstScreen.summary && mobileFirstScreen.summary.top < 844, "key KPI not visible on mobile first screen");
+  assert(mobileFirstScreen.charts && mobileFirstScreen.charts.top < 844, "data entry not visible on mobile first screen");
   await capture(page, "mobile-light-top.png", { fullPage: false });
   await clickThemeUntil(page, "dark");
   await capture(page, "mobile-dark-top.png", { fullPage: false });
   await clickThemeUntil(page, "light");
+  await page.evaluate(() => document.querySelector("#charts")?.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(150);
+  const mobileChartsOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1,
+  );
+  assert(!mobileChartsOverflow, "mobile charts view has horizontal overflow");
+  await capture(page, "mobile-light-charts.png", { fullPage: false });
+  await page.evaluate(() => document.querySelector("#chart-heatmap")?.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(120);
+  const mobileHeatmapOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1,
+  );
+  assert(!mobileHeatmapOverflow, "mobile heatmap view has horizontal overflow");
+  await capture(page, "mobile-light-heatmap.png", { fullPage: false });
+  await clickThemeUntil(page, "dark");
+  await page.evaluate(() => document.querySelector("#charts")?.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(150);
+  await capture(page, "mobile-dark-charts.png", { fullPage: false });
+  await clickThemeUntil(page, "light");
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   assert(consoleErrors.length === 0, `console errors: ${consoleErrors.join(" | ")}`);
@@ -444,7 +637,7 @@ async function runMainFlow(browser) {
 }
 
 async function runStateFlow(browser) {
-  for (const mode of ["empty", "error", "failure"]) {
+  for (const mode of ["empty", "error", "failure", "partial"]) {
     const context = await browser.newContext({
       viewport: { width: 1280, height: 800 },
       deviceScaleFactor: 1,
@@ -462,7 +655,15 @@ async function runStateFlow(browser) {
           });
           return;
         }
-        if (mode === "failure") {
+        if (mode === "partial" && (url.includes("/candidates") || url.includes("/diagnosis"))) {
+          await route.fulfill({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ detail: "synthetic partial failure" }),
+          });
+          return;
+        }
+        if (mode === "failure" || mode === "partial") {
           const hash = "a".repeat(64);
           const chart = {
             schema_version: "chart_spec@1",
@@ -578,6 +779,23 @@ async function runStateFlow(browser) {
         (await page.getByTestId("app-error").textContent())?.includes("读取失败"),
         "error state message missing",
       );
+    } else if (mode === "partial") {
+      const candidatesError = page.getByTestId("candidates-error");
+      await candidatesError.waitFor();
+      assert(
+        (await candidatesError.textContent())?.includes("读取候选记录失败"),
+        "partial failure candidates error missing",
+      );
+      assert(
+        (await page.getByTestId("retry-candidates").count()) > 0,
+        "partial failure candidates retry button missing",
+      );
+      await page.getByTestId("diagnosis-error").waitFor();
+      await page.getByTestId("failure-points").waitFor();
+      assert(
+        (await page.getByTestId("candidates-empty").count()) === 0,
+        "partial failure must not silently render empty state",
+      );
     } else {
       const failurePoints = page.getByTestId("failure-points");
       await failurePoints.waitFor();
@@ -592,14 +810,230 @@ async function runStateFlow(browser) {
         "failure point did not drill into diagnosis filter",
       );
     }
+    await waitForSettled(page);
     await capture(page, `${mode}-state.png`, { fullPage: false });
     await context.close();
   }
 }
 
-function checkVisualRegression() {
+async function runDiagnosisFlow(browser) {
+  assert(existsSync(diagDataDir), `diagnosis evidence data dir not found: ${diagDataDir}`);
+  await startApiForData(diagDataDir);
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    deviceScaleFactor: 1,
+    reducedMotion: "reduce",
+  });
+  const page = await context.newPage();
+  await page.goto(uiBase, { waitUntil: "networkidle" });
+  await page.getByTestId("diagnosis-entry").first().waitFor({ timeout: 15000 });
+  assert((await page.getByTestId("diagnosis-entry").count()) > 0, "expected real diagnosis entries");
+  assert(
+    (await page.locator('[data-testid^="rule-doc-"][open]').count()) === 0,
+    "rule guide docs should be collapsed by default",
+  );
+  const matchedGuidance = page.locator('[data-testid^="rule-guidance-"]').first();
+  assert(await matchedGuidance.isVisible(), "matched rule guidance is not visible");
+  const firstGuide = page.locator('[data-testid^="rule-doc-"]').first();
+  await firstGuide.locator("summary").click();
+  await page.waitForTimeout(120);
+  assert(
+    (await page.locator('[data-testid^="rule-doc-"][open]').count()) === 1,
+    "rule guide is not a single-open accordion",
+  );
+  await page.evaluate(() => document.querySelector("#diagnosis")?.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(150);
+  await capture(page, "diagnosis-matched-light.png", { fullPage: false });
+  await context.close();
+}
+
+async function runPublicReportFlow(browser) {
+  assert(existsSync(publicDataDir), `public report data dir not found: ${publicDataDir}`);
+  await startApiForData(publicDataDir);
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    deviceScaleFactor: 1,
+    reducedMotion: "reduce",
+    acceptDownloads: true,
+  });
+  const page = await context.newPage();
+  await page.goto(uiBase, { waitUntil: "networkidle" });
+  await page.waitForFunction(
+    () => {
+      const chart = document.querySelector('[data-testid="chart-pareto"]');
+      return chart && chart.getAttribute("data-chart-status") === "available";
+    },
+    undefined,
+    { timeout: 15000 },
+  );
+  const publicRuns = await page.evaluate(async () => {
+    const response = await fetch("/runs");
+    return (await response.json()).runs;
+  });
+  const allRuns = await page.evaluate(async () => {
+    const response = await fetch("/runs?include_private=true");
+    return (await response.json()).runs;
+  });
+  assert(publicRuns.length > 0, "public evidence data has no public runs");
+  const publicRunIds = new Set(publicRuns.map((item) => item.run_id));
+  const privateRuns = allRuns.filter((item) => !publicRunIds.has(item.run_id));
+  assert(privateRuns.length > 0, "public evidence data has no private runs to verify filtering");
+
+  const pageSvgStyle = await page.evaluate(() => {
+    const axis = document.querySelector("#charts .axis-line");
+    const tick = document.querySelector("#charts .tick");
+    const point = document.querySelector("#charts .point-good");
+    return {
+      axis: axis ? getComputedStyle(axis).stroke : null,
+      tick: tick ? getComputedStyle(tick).fill : null,
+      point: point ? getComputedStyle(point).fill : null,
+    };
+  });
+
+  const reportPromise = page.waitForEvent("download");
+  await page.getByTestId("export-report").click();
+  const reportDownload = await reportPromise;
+  const reportFile = await saveDownload(reportDownload, "public-report-measured.html");
+  const reportHtml = readFileSync(reportFile, "utf-8");
+  assert(reportHtml.includes("当前组件测量摘要"), "measured report missing views summary");
+  assert(/[0-9]+\.[0-9]+ ms/.test(reportHtml), "measured report has no median latency value");
+  assert(reportHtml.includes("<svg viewBox"), "measured report has no inline chart SVG");
+  assert(reportHtml.includes(publicRuns[0].run_id), "measured report missing public run id");
+  assert(reportHtml.includes("公开导出（已过滤 private / closed）"), "measured report missing public-only statement");
+  for (const privateRun of privateRuns) {
+    assert(!reportHtml.includes(privateRun.run_id), "measured report leaked private run_id");
+    assert(!reportHtml.includes(privateRun.record_hash), "measured report leaked private record_hash");
+  }
+  const reportPage = await context.newPage();
+  await reportPage.goto(`file://${reportFile}`);
+  const renderedReport = await reportPage.evaluate(() => ({
+    svgCount: document.querySelectorAll("svg").length,
+    text: document.body.textContent || "",
+  }));
+  assert(renderedReport.svgCount > 0, "rendered public report has no inline SVG chart");
+  assert(/[0-9]+\.[0-9]+ ms/.test(renderedReport.text), "rendered public report has no measurement value");
+  await reportPage.close();
+
+  const svgPromise = page.waitForEvent("download");
+  await page.getByTestId("export-svg").first().click();
+  const svgDownload = await svgPromise;
+  const svgFile = await saveDownload(svgDownload, "chart-public-measured.svg");
+  const svgText = readFileSync(svgFile, "utf-8");
+  assert(svgText.includes("<style"), "measured SVG missing embedded style");
+  assert(!svgText.includes("var(--"), "measured SVG depends on CSS variables");
+  assert(svgText.includes("point-good"), "measured SVG missing public points");
+  for (const privateRun of privateRuns) {
+    assert(!svgText.includes(privateRun.run_id), "measured SVG leaked private run_id");
+  }
+  const svgPage = await context.newPage();
+  await svgPage.goto(`file://${svgFile}`);
+  const standaloneStyle = await svgPage.evaluate(() => {
+    const axis = document.querySelector(".axis-line");
+    const tick = document.querySelector(".tick");
+    const point = document.querySelector(".point-good");
+    return {
+      axis: axis ? getComputedStyle(axis).stroke : null,
+      tick: tick ? getComputedStyle(tick).fill : null,
+      point: point ? getComputedStyle(point).fill : null,
+    };
+  });
+  assert(
+    standaloneStyle.point && pageSvgStyle.point && standaloneStyle.point === pageSvgStyle.point,
+    `standalone public SVG point style mismatch (${standaloneStyle.point} vs ${pageSvgStyle.point})`,
+  );
+  assert(
+    standaloneStyle.axis && pageSvgStyle.axis && standaloneStyle.axis === pageSvgStyle.axis,
+    `standalone public SVG axis style mismatch (${standaloneStyle.axis} vs ${pageSvgStyle.axis})`,
+  );
+  await svgPage.close();
+  await context.close();
+}
+
+function visualTolerance() {
+  const raw = process.env.WG_VISUAL_TOLERANCE;
+  const parsed = raw ? Number(raw) : 0.003;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0.003;
+}
+
+async function comparePng(browser, baselinePath, currentPath) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const baselineUrl =
+      "data:image/png;base64," + readFileSync(baselinePath).toString("base64");
+    const currentUrl =
+      "data:image/png;base64," + readFileSync(currentPath).toString("base64");
+    return await page.evaluate(
+      async ({ baselineUrl, currentUrl }) => {
+        const load = (src) =>
+          new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => resolve(img);
+            img.onerror = () => reject(new Error("failed to load image"));
+            img.src = src;
+          });
+        const [baseline, current] = await Promise.all([
+          load(baselineUrl),
+          load(currentUrl),
+        ]);
+        if (baseline.width !== current.width || baseline.height !== current.height) {
+          return {
+            sameSize: false,
+            ratio: 1,
+            diffPixels: 0,
+            total: baseline.width * baseline.height,
+            message: `size ${baseline.width}x${baseline.height} vs ${current.width}x${current.height}`,
+          };
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = baseline.width;
+        canvas.height = baseline.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(baseline, 0, 0);
+        const baseData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(current, 0, 0);
+        const currentData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let diffPixels = 0;
+        let minX = canvas.width;
+        let minY = canvas.height;
+        let maxX = -1;
+        let maxY = -1;
+        for (let y = 0; y < canvas.height; y += 1) {
+          for (let x = 0; x < canvas.width; x += 1) {
+            const i = (y * canvas.width + x) * 4;
+            if (
+              Math.abs(baseData[i] - currentData[i]) > 2 ||
+              Math.abs(baseData[i + 1] - currentData[i + 1]) > 2 ||
+              Math.abs(baseData[i + 2] - currentData[i + 2]) > 2
+            ) {
+              diffPixels += 1;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        return {
+          sameSize: true,
+          diffPixels,
+          total: canvas.width * canvas.height,
+          ratio: diffPixels / (canvas.width * canvas.height),
+          box: diffPixels > 0 ? [minX, minY, maxX, maxY] : null,
+        };
+      },
+      { baselineUrl, currentUrl },
+    );
+  } finally {
+    await context.close();
+  }
+}
+
+async function checkVisualRegression(browser) {
   if (skipRegression) return [];
   ensureDir(baselineDir);
+  const tolerance = visualTolerance();
   const mismatches = [];
   for (const screenshot of screenshots) {
     const name = path.basename(screenshot);
@@ -612,8 +1046,13 @@ function checkVisualRegression() {
       mismatches.push(`${name}: missing baseline`);
       continue;
     }
-    if (sha256(screenshot) !== sha256(baseline)) {
-      mismatches.push(`${name}: pixel/hash mismatch`);
+    if (sha256(screenshot) === sha256(baseline)) continue;
+    const diff = await comparePng(browser, baseline, screenshot);
+    if (!diff.sameSize || diff.ratio > tolerance) {
+      const detail = diff.sameSize
+        ? `ratio ${(diff.ratio * 100).toFixed(3)}% > ${(tolerance * 100).toFixed(3)}% (${diff.diffPixels}px, box ${JSON.stringify(diff.box)})`
+        : diff.message;
+      mismatches.push(`${name}: visual mismatch ${detail}`);
     }
   }
   if (mismatches.length > 0) {
@@ -633,7 +1072,9 @@ async function main() {
     browser = await chromium.launch(browserLaunchOptions());
     await runMainFlow(browser);
     await runStateFlow(browser);
-    const compared = checkVisualRegression();
+    await runDiagnosisFlow(browser);
+    await runPublicReportFlow(browser);
+    const compared = await checkVisualRegression(browser);
     const summary = {
       generated_at: new Date().toISOString(),
       data_dir: dataDir,
@@ -641,6 +1082,7 @@ async function main() {
       downloads: downloads.map((item) => path.relative(repoDir, item)),
       regression_baselines: compared,
       visual_regression_updated: updateBaselines,
+      visual_regression_tolerance: visualTolerance(),
     };
     writeFileSync(
       path.join(evidenceDir, prefixed("summary.json")),

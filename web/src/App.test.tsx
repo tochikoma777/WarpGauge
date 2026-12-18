@@ -175,18 +175,39 @@ const diagnosis: Diagnosis = {
   parent_run_id: "run-1",
 };
 
-function stubFetch(payloads: Record<string, unknown>): void {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: string) => {
-      const path = String(input).split("?")[0];
-      const body = payloads[path];
-      return {
-        ok: body !== undefined,
-        json: async () => body,
-      } as Response;
-    }),
-  );
+const DEFAULT_PAYLOADS: Record<string, unknown> = {
+  "/runs": { runs: [] },
+  "/views": { views: [] },
+  "/charts": { charts: [] },
+  "/diagnosis": { diagnoses: [] },
+  "/candidates": { candidates: [] },
+  "/builds": { builds: [] },
+  "/coverage": {
+    component_count: 0,
+    covered_count: 0,
+    impl_count: 0,
+    components: [],
+  },
+  "/environment": null,
+};
+
+function stubFetch(payloads: Record<string, unknown>) {
+  const mock = vi.fn(async (input: string) => {
+    const path = String(input).split("?")[0];
+    const hasExplicit =
+      Object.prototype.hasOwnProperty.call(payloads, path) ||
+      Object.prototype.hasOwnProperty.call(DEFAULT_PAYLOADS, path);
+    const body = Object.prototype.hasOwnProperty.call(payloads, path)
+      ? payloads[path]
+      : DEFAULT_PAYLOADS[path];
+    return {
+      ok: hasExplicit,
+      status: hasExplicit ? 200 : 404,
+      json: async () => body,
+    } as Response;
+  });
+  vi.stubGlobal("fetch", mock);
+  return mock;
 }
 
 async function renderApp(): Promise<{ container: HTMLDivElement; root: ReturnType<typeof createRoot> }> {
@@ -203,6 +224,12 @@ async function renderApp(): Promise<{ container: HTMLDivElement; root: ReturnTyp
 afterEach(() => {
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
+  try {
+    localStorage.clear();
+    document.documentElement.removeAttribute("data-theme");
+  } catch {
+    // ignore storage cleanup in tests
+  }
 });
 
 describe("App", () => {
@@ -302,7 +329,7 @@ describe("App", () => {
     });
 
     const { container, root } = await renderApp();
-    expect(container.textContent).toContain("WarpGauge · Attention 可视化");
+    expect(container.textContent).toContain("WarpGauge · Attention");
     expect(
       container.querySelector('[data-testid="chart-watermark"]')?.textContent,
     ).toContain("RTX 5090");
@@ -409,7 +436,7 @@ describe("App", () => {
     });
 
     const { container, root } = await renderApp();
-    expect(container.textContent).toContain("WarpGauge · KV Cache 可视化");
+    expect(container.textContent).toContain("WarpGauge · KV Cache");
     const select = container.querySelector(
       '[data-testid="component-select"]',
     ) as HTMLSelectElement;
@@ -443,7 +470,7 @@ describe("App", () => {
     });
 
     const { container, root } = await renderApp();
-    expect(container.textContent).toContain("WarpGauge · Quantization 可视化");
+    expect(container.textContent).toContain("WarpGauge · Quantization");
     act(() => root.unmount());
   });
 
@@ -473,7 +500,7 @@ describe("App", () => {
     });
 
     const { container, root } = await renderApp();
-    expect(container.textContent).toContain("WarpGauge · MoE 可视化");
+    expect(container.textContent).toContain("WarpGauge · MoE");
     act(() => root.unmount());
   });
 
@@ -570,7 +597,7 @@ describe("App", () => {
     });
 
     const { container, root } = await renderApp();
-    expect(container.textContent).toContain("WarpGauge · Sampling v2 可视化");
+    expect(container.textContent).toContain("WarpGauge · Sampling v2");
     act(() => root.unmount());
   });
 
@@ -726,7 +753,7 @@ describe("App", () => {
       gemmCard.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(container.textContent).toContain("WarpGauge · GEMM 可视化");
+    expect(container.textContent).toContain("WarpGauge · GEMM");
     act(() => root.unmount());
   });
 
@@ -867,6 +894,237 @@ describe("App", () => {
     expect(
       container.querySelector('[data-testid="pareto-selection"] a[href="#rule-guide-panel"]'),
     ).not.toBeNull();
+    act(() => root.unmount());
+  });
+
+
+  it("refetches only charts on component switch and announces feedback", async () => {
+    const mock = stubFetch({
+      "/runs": {
+        runs: [
+          {
+            run_id: "run-a",
+            record_hash: "d".repeat(64),
+            impl_id: "c".repeat(64),
+            adapter_version: "sdpa@1",
+            run_class: "timing",
+            status: "succeeded",
+            started_at: "2026-12-11T10:00:00.000Z",
+            dtype: "fp32",
+            shape_id: "mha_base",
+            component: "attention",
+            visibility: "public",
+          },
+        ],
+      },
+      "/charts": { charts: [pareto] },
+      "/coverage": {
+        component_count: 2,
+        covered_count: 2,
+        impl_count: 2,
+        components: [
+          {
+            component: "attention",
+            covered: true,
+            impl_count: 1,
+            run_count: 1,
+            succeeded: 1,
+            failed: 0,
+            impls: [],
+          },
+          {
+            component: "gemm",
+            covered: true,
+            impl_count: 1,
+            run_count: 1,
+            succeeded: 1,
+            failed: 0,
+            impls: [],
+          },
+        ],
+      },
+    });
+    const { container, root } = await renderApp();
+    mock.mockClear();
+    const gemmCard = container.querySelector('[data-testid="coverage-gemm"]') as HTMLButtonElement;
+    await act(async () => {
+      gemmCard.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const urls = mock.mock.calls.map((call) => String(call[0]));
+    expect(urls).toEqual(["/charts?component=gemm&include_private=true"]);
+    expect(
+      container.querySelector('[data-testid="component-feedback"]')?.textContent,
+    ).toContain("GEMM");
+    expect(container.textContent).toContain("WarpGauge · GEMM");
+    act(() => root.unmount());
+  });
+
+  it("shows section errors instead of silent empty data and retries", async () => {
+    let failCandidates = true;
+    const mock = vi.fn(async (input: string) => {
+      const path = String(input).split("?")[0];
+      if (path === "/candidates" && failCandidates) {
+        return { ok: false, status: 500, json: async () => ({}) } as Response;
+      }
+      const body = Object.prototype.hasOwnProperty.call(DEFAULT_PAYLOADS, path)
+        ? DEFAULT_PAYLOADS[path]
+        : { runs: [] };
+      return { ok: true, status: 200, json: async () => body } as Response;
+    });
+    vi.stubGlobal("fetch", mock);
+    const { container, root } = await renderApp();
+    expect(container.querySelector('[data-testid="candidates-error"]')?.textContent).toContain(
+      "读取候选记录失败",
+    );
+    expect(container.querySelector('[data-testid="candidates-empty"]')).toBeNull();
+    expect(container.querySelector('[data-testid="retry-candidates"]')).not.toBeNull();
+    failCandidates = false;
+    await act(async () => {
+      (container.querySelector('[data-testid="retry-candidates"]') as HTMLButtonElement).click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.querySelector('[data-testid="candidates-error"]')).toBeNull();
+    expect(container.querySelector('[data-testid="candidates-empty"]')).not.toBeNull();
+    act(() => root.unmount());
+  });
+
+  it("shows loading state with aria-busy while charts are pending", async () => {
+    let resolveCharts: (value: Response) => void = () => {};
+    const chartsPromise = new Promise<Response>((resolve) => {
+      resolveCharts = resolve;
+    });
+    const mock = vi.fn(async (input: string) => {
+      const path = String(input).split("?")[0];
+      if (path === "/charts") return chartsPromise;
+      if (path === "/runs") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ runs: [] }),
+        } as Response;
+      }
+      const body = Object.prototype.hasOwnProperty.call(DEFAULT_PAYLOADS, path)
+        ? DEFAULT_PAYLOADS[path]
+        : null;
+      return { ok: true, status: 200, json: async () => body } as Response;
+    });
+    vi.stubGlobal("fetch", mock);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.querySelector('[data-testid="charts-loading"]')).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="charts-loading"]')?.getAttribute("aria-busy"),
+    ).toBe("true");
+    await act(async () => {
+      resolveCharts({
+        ok: true,
+        status: 200,
+        json: async () => ({ charts: [pareto] }),
+      } as Response);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.querySelector('[data-testid="charts-loading"]')).toBeNull();
+    expect(container.querySelector('[data-testid="chart-pareto"]')).not.toBeNull();
+    act(() => root.unmount());
+  });
+
+  it("collapses rule guide by default as a single-open accordion", async () => {
+    stubFetch({
+      "/runs": {
+        runs: [
+          {
+            run_id: "run-1",
+            record_hash: "d".repeat(64),
+            impl_id: "c".repeat(64),
+            adapter_version: "sdpa@1",
+            run_class: "timing",
+            status: "succeeded",
+            started_at: "2026-12-11T10:00:00.000Z",
+            dtype: "fp32",
+            shape_id: "mha_base",
+            component: "attention",
+            visibility: "public",
+          },
+        ],
+      },
+      "/charts": { charts: [pareto] },
+      "/diagnosis": { diagnoses: [diagnosis] },
+    });
+    const { container, root } = await renderApp();
+    const reads = Array.from(
+      container.querySelectorAll('[data-testid^="rule-doc-"]'),
+    ) as HTMLDetailsElement[];
+    expect(reads.length).toBe(5);
+    expect(reads.every((item) => !item.open)).toBe(true);
+    expect(
+      container.querySelector('[data-testid="rule-guidance-launch_overhead"]'),
+    ).not.toBeNull();
+    act(() => root.unmount());
+  });
+
+  it("copies candidate commit via clipboard helper with live status", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    stubFetch({
+      "/candidates": {
+        candidates: [
+          {
+            candidate_id: "1".repeat(64),
+            source_url: "local://example",
+            source_type: "local",
+            fixed_commit: "2".repeat(40),
+            license: "Apache-2.0",
+            retrieved_at: "2026-12-16T00:00:00Z",
+            hardware: "RTX 5060",
+            dtype: "fp32",
+            claimed_metrics: [],
+            gate_status: "approved",
+            gate_reason: null,
+            gate_decided_at: "2026-12-16T00:00:00Z",
+            gate_decided_by: "负责人",
+            visibility: "private",
+            extensions: {},
+          },
+        ],
+      },
+    });
+    const { container, root } = await renderApp();
+    const copyButton = container.querySelector(
+      `[data-testid="copy-commit-${"1".repeat(64)}"]`,
+    ) as HTMLButtonElement;
+    await act(async () => {
+      copyButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(writeText).toHaveBeenCalledWith("2".repeat(40));
+    expect(container.querySelector('[data-testid="copy-status"]')?.textContent).toContain(
+      "已复制完整 commit",
+    );
+    act(() => root.unmount());
+  });
+
+  it("resolves auto theme through data-theme and cycles actions", async () => {
+    stubFetch({});
+    const { container, root } = await renderApp();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    const toggle = container.querySelector('[data-testid="theme-toggle"]') as HTMLButtonElement;
+    await act(async () => {
+      toggle.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    await act(async () => {
+      toggle.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(toggle.textContent).toContain("切换主题：深色");
     act(() => root.unmount());
   });
 
