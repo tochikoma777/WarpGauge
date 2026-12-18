@@ -10,8 +10,8 @@
   <img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="license"/>
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="python"/>
   <img src="https://img.shields.io/badge/node-20%20LTS-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" alt="node"/>
-  <img src="https://img.shields.io/badge/tests-pytest%20190%20%C2%B7%20vitest%2019-brightgreen?style=flat-square" alt="tests"/>
-  <img src="https://img.shields.io/badge/coverage-pytest%2072%25%20%C2%B7%20vitest%2070.58%25-yellowgreen?style=flat-square" alt="coverage"/>
+  <img src="https://img.shields.io/badge/tests-pytest%20190%20%C2%B7%20vitest%2040-brightgreen?style=flat-square" alt="tests"/>
+  <img src="https://img.shields.io/badge/coverage-pytest%2072%25%20%C2%B7%20vitest%2089.62%25-yellowgreen?style=flat-square" alt="coverage"/>
   <img src="https://img.shields.io/github/actions/workflow/status/tochikoma777/WarpGauge/pr-smoke.yml?style=flat-square&label=CI" alt="CI"/>
 </p>
 
@@ -262,7 +262,7 @@ fp16 在 `mha_base / large_magnitude` 门禁失败（`max_abs_diff=0.0078125`）
 Python 3.11；前端使用 Node.js 20 LTS（当前实测环境也为 Node 18.19.1）；RTX 5060 / sm_120 使用 PyTorch cu128 wheel；本地 CUDA 源码构建需要隔离 CUDA ≥ 12.8（`WARP_GAUGE_CUDA_HOME`），系统 `nvcc 12.4` 不支持 sm_120。
 
 **数据存在哪里？如何更新视觉回归基线？**
-运行数据默认写入 `--data` 指定目录（如 `tmp/runs`），`tmp/` 被 git 忽略；截图基线在 `web/e2e/baselines/`。人工核对截图后，可用 `WG_UPDATE_BASELINES=1 npm --prefix web run test:e2e` 更新基线；`WG_E2E_DATA` 可指定其他真实数据目录。
+运行数据默认写入 `--data` 指定目录（如 `tmp/runs`），`tmp/` 被 git 忽略；截图基线在 `web/e2e/baselines/`。人工核对截图后，可用 `WG_UPDATE_BASELINES=1 npm --prefix web run test:e2e` 更新基线；`WG_E2E_DATA` / `WG_E2E_PUBLIC_DATA` / `WG_E2E_DIAG_DATA` 可指定主流程 / 公开报告流 / 诊断流的真实数据目录，视觉回归按像素容差比较（可用 `WG_VISUAL_TOLERANCE` 覆盖，默认 0.003）。
 
 </details>
 

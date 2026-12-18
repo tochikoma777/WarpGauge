@@ -1,10 +1,32 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.18 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
+> **当前版本**：v0.20 · **对应 tag**：`v0.11.0` · **生成日期**：2026-12-18
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
+
+## [0.11.0] - 2026-12-18
+
+阶段 12 按 `docs/记录/UI审视记录-L20-2026-12-18.md` 与阶段 12 任务卡完成 L20 UI 深度优化；代码/测试提交 `c5a6310`（feat）、`edef33d`（test）；tag `v0.11.0` 指向 `edef33d`，收尾文档提交在 tag 之后；未修改后端 API/测量协议/正确性门禁/RunRecord append-only/ChartSpec 数值语义与历史证据。
+
+### Added / Fixed
+
+- **P0 导出可信修复**：`web/src/export.ts` 内嵌当前主题具体 SVG 样式、解析属性 `var()`、移除 private/closed 与安全重建 `<desc>`，导出 SVG 独立可读且无私有泄露；`web/src/report.ts` 与 `App.tsx` 消费公开 `/views` 并渲染当前组件测量摘要表 + Pareto/对比/热力/稳定性/血缘内联 SVG 或数据表，公开数据为空如实显示「暂无公开记录 + not_available reason」。
+- **首屏与信息架构**：紧凑 Hero / 4 KPI / 紧凑覆盖选择条 + 折叠详情 / 图表区上移 / 吸顶导航 `aria-current` / 组件切换反馈与定位 / 移动 `390×844` 首屏可见数据入口且无页面横向溢出。
+- **图表与无障碍**：`chartUtils.ts` 文本截断/宽度估计/标签避让/时间格式化/热力视觉原语与 `useChartWidth` 响应式宽度；Pareto 标签夹取避让、对比长名称/移动 CI 布局、热力主题 token + WCAG AA 对比 + 失败格显式 `failed` 与原因、交互 SVG `role="group"` + `aria-pressed`、每张图 `chart-data-table-*` 数据表、Lineage 长错误截断、Stability 完整时间格式与首尾夹取；水印/误差棒/CI/失败点/离散度/空态 reason 保留。
+- **加载/错误与降噪**：数据加载拆分为全局节与组件节，组件切换仅重新请求 `/charts`；各分区独立 loading（`aria-busy`/`aria-live`）、错误横幅与重试，失败不再静默降级为空；构建日志加载/错误重试/不可用/截断；规则引导默认收起单开手风琴；候选/构建默认摘要 + 折叠详情 + hash/commit/日志复制；`unreproduced`、人工闸门、可见性标签与日志只读过滤保持。
+- **主题与可访问性**：暗色 token 收敛单一 `:root[data-theme="dark"]`（移除 media 双份），App 解析 `auto/light/dark` 写入 `data-theme`；热力 token；移除 `not_run` 低透明度；提升小字号；skip link、`aria-live`、表格 caption；主题按钮显示动作 + 当前值；保留 `:focus-visible` / `prefers-reduced-motion`。
+- **工程化与测试**：`App.tsx` 1176→683 行拆出 `panels/ChartsPanel.tsx` / `DiagnosisPanel.tsx` / `CandidatesPanel.tsx` / `RunsPanel.tsx`，抽出 `constants.ts` / `api.ts` / `clipboard.ts` / `chartUtils.ts`；新增 `chartUtils.test.ts` / `charts.test.tsx` 并扩展 `App.test.tsx` / `export.test.ts` / `report.test.ts` 至 vitest 40 项；E2E 更新为 16 张截图基线（新增桌面暗色图表、移动图表/热力、诊断命中、部分失败等）+ 5 下载 + Canvas 像素容差视觉回归（默认 0.003，`WG_VISUAL_TOLERANCE` 可覆盖）；证据统一落 `tmp/stage12-evidence/browser/`，不覆盖历史 `stage10` 证据。
+
+### Data
+
+- 2026-12-18：`npm --prefix web test` 40 passed；`npm --prefix web run coverage` 89.62% statements / 65.85% branches / 81.53% functions / 89.62% lines（阶段 10：70.58% / 62.27% / 67.16%）；`npm --prefix web run build` 通过（Vite 5.4.21，JS 225.98 kB / CSS 25.24 kB）；`npm --prefix web run test:e2e` 通过（16 screenshots、5 downloads、视觉回归通过）；`CI=1 python tests/check_docs.py` 通过；`pytest` 190 passed（无后端改动，覆盖率 72%，4756/1335 missed）；零云端支出。
+- 真实证据：`tmp/stage12-evidence/browser/`（16 截图 + 5 下载 + `summary.json`）；关键下载 `build.log`、`public-report.html`（公开空态）、`chart-public.svg`（内嵌样式/私有过滤）、`public-report-measured.html`（stage6 公开 GEMM 0.0346~0.0923 ms + 4 内联 SVG）、`chart-public-measured.svg`（公开点 + 内嵌样式独立渲染一致）。
+
+### Notes
+
+- 阶段 12 已 `/end` 收尾并创建 annotated tag `v0.11.0`（指向 `edef33d`）；验收报告已归档 `docs/记录/验收报告/阶段12-—-2026-12-18.md`。负责人 2026-12-18 审查后反馈「整体有改进，但还是不满意」，`L20` 保持未关闭；阶段 13 任务卡 `docs/任务卡/任务卡-阶段13-L20再优化.md` 已建立，待新会话与负责人讨论 UI 优化方案；未开始下一阶段、未宣布项目完成；其余遗留 L12–L19 按 D18 保留。
 
 ## [0.10.0] - 2026-12-17
 

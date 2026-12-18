@@ -1,7 +1,7 @@
 # 贡献指南
 
 > **文件名**：CONTRIBUTING.md（固定，不带版本号）
-> **当前版本**：v0.18 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
+> **当前版本**：v0.19 · **对应 tag**：`v0.11.0` · **生成日期**：2026-12-18
 > **维护方**：Agent · **上游文档**：执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么参与、提交规范是什么
@@ -34,6 +34,12 @@ python3.11 -m venv .venv
 
 # 覆盖率
 .venv/bin/python -m pytest --cov=warp_gauge --cov-report=term-missing tests/ -q
+
+# 前端单元测试 / 覆盖率 / 构建 / 浏览器级 E2E
+npm --prefix web test
+npm --prefix web run coverage
+npm --prefix web run build
+npm --prefix web run test:e2e
 
 # 单个测试文件
 .venv/bin/python -m pytest tests/test_docs.py -q
@@ -91,7 +97,7 @@ npm --prefix web run build
 - 不伪造外部源 commit / 源码快照 hash；外部源码只按固定 commit 获取，快照 hash 与 builder digest 可复核；不执行外部仓库构建脚本。
 - 门禁按 manifest 声明跳过不支持 dtype / shape 时必须记 `skipped + reason`，不得把 skipped 当通过，也不得为通过而放宽容差。
 - 构建成功不等于测量通过；仍须完整正确性门禁与真实 timing run。
-- 可视化改动必须有 DOM / 浏览器级断言，至少覆盖图表水印、失败点、空态与导出入口；阶段 10 已落地 Playwright 浏览器级 E2E（`npm --prefix web run test:e2e`）：覆盖真实证据页面、主题、桌面/移动响应式、构建日志查看/下载、公开报告与 SVG 下载及私有过滤、规则引导复测链接、图表点/单元格下钻，空态/错误态/失败态用 route fixture；截图视觉回归基线在 `web/e2e/baselines/`，证据在 `tmp/stage10-evidence/browser/`。真实浏览器审视发现的问题已修复（对比图标签重叠、图例点、网格拉伸、移动端图表可读性、favicon 404）。
+- 可视化改动必须有 DOM / 浏览器级断言，至少覆盖图表水印、失败点、空态与导出入口；阶段 12 已落地 Playwright 浏览器级 E2E（`npm --prefix web run test:e2e`）：覆盖真实证据页面、主题、桌面/移动首屏几何与响应式、构建日志查看/下载、公开报告（含真实 `/views` 测量摘要 + 内联 SVG 与公开空态）与独立可读 SVG 导出、规则引导单开手风琴与复测链接、图表点/单元格下钻、诊断命中规则引导，空态/错误态/失败态/部分失败态用 route fixture；16 张视觉回归基线在 `web/e2e/baselines/`，按 Canvas 像素容差比较（`WG_VISUAL_TOLERANCE` 默认 0.003），证据在 `tmp/stage12-evidence/browser/`，不覆盖历史证据。真实浏览器审视修复了导出 SVG 样式丢失、公开报告丢弃 `/views`、移动端首屏层级、图表标签裁切、热力对比度/失败标注与加载/错误静默降级。
 - 前端公开导出（单图 SVG 与 HTML 报告）必须过滤 private / closed；报告从公开 API 生成，包含 run_id / record_hash / chart_id 与失败点，不把私有源码 / 二进制或私有实现写入公开报告。
 - 图表不得截断坐标轴、省略误差棒、只画中位数或隐藏失败点；公开导出必须过滤 private / closed。
 - 稳定性不足必须写 `insufficient`，不得用单会话 / 单日期或估算补齐排序、相关性或 CI。
@@ -121,7 +127,7 @@ npm --prefix web run build
 - `run --build-artifact` 只测量构建产物的最终 manifest；构建成功仍须通过正确性门禁。
 - 新增组件：枚举值 + 组件模块（shape / 参考 / 容差 / 输入生成）+ 候选适配器 + 协议 + 冒烟 recipe；不改测量与记录契约；组件间不合并排名。当前组件模块：`correctness.py`（attention）、`gemm.py`、`activation.py`、`norm.py`、`rope.py`、`fused_gemm.py`、`sampling.py`、`sampling_v2.py`、`kv_cache.py`、`quantization.py`、`moe.py`；本地适配器位于 `adapters/triton_*.py`，构建验证需在 `retrieval.py` 的 `_BUILD_VERIFIERS` 登记。
 - 新增实现：在对应组件注册 shape / 参考 / 容差 / 调用约定，在 `adapters/` 加 manifest 工厂与 `invoke`，并补 `build` 验证器；外部固定 commit 候选需在候选卡 `extensions` 声明 `entry_path` / `entry_function` / `component` / `call_style` / `language` / `dtype_support` / `shape_constraints` / `license_text_ref`（可选 `source_mode` / `include_paths`）。本地 CUDA 候选在 `extensions.local_cuda` 声明模式 / 入口 / 源文件或二进制度 / dtype / shape；示例见 `examples/local_cuda/`，路径安全、hash、失败日志与入口适配在 `src/warp_gauge/local_cuda.py`，测试见 `tests/test_local_cuda.py`。
-- API 只读：除既有 `/runs` `/views` `/charts` `/diagnosis` `/manifests` `/environment` `/candidates` `/builds` 外，阶段 9 新增 `/coverage` 组件覆盖地图（只读派生、可见性过滤），阶段 10 新增 `/builds/{build_artifact_id}/log` 只读构建日志（`available/content/size_bytes/truncated/visibility`，私有不带 `include_private` 404，缺失日志返回 `available=false`，不暴露源码/二进制）；前端 UI 门面与规则引导、公开报告导出位于 `web/src/App.tsx` / `CoverageMap.tsx` / `guidance.ts` / `report.ts` / `charts.tsx` / `styles.css`，浏览器 E2E 位于 `web/e2e/ui.e2e.mjs`；测试见 `web/src/App.test.tsx`、`web/src/report.test.ts`、`web/src/export.test.ts`、`tests/test_api.py`。
+- API 只读：除既有 `/runs` `/views` `/charts` `/diagnosis` `/manifests` `/environment` `/candidates` `/builds` 外，阶段 9 新增 `/coverage` 组件覆盖地图（只读派生、可见性过滤），阶段 10 新增 `/builds/{build_artifact_id}/log` 只读构建日志（`available/content/size_bytes/truncated/visibility`，私有不带 `include_private` 404，缺失日志返回 `available=false`，不暴露源码/二进制）；前端 UI 门面与规则引导、公开报告导出位于 `web/src/App.tsx` / `CoverageMap.tsx` / `guidance.ts` / `report.ts` / `export.ts` / `charts.tsx` / `chartUtils.ts` / `constants.ts` / `api.ts` / `clipboard.ts` / `panels/` / `styles.css`，浏览器 E2E 位于 `web/e2e/ui.e2e.mjs`；测试见 `web/src/App.test.tsx`、`web/src/charts.test.tsx`、`web/src/chartUtils.test.ts`、`web/src/report.test.ts`、`web/src/export.test.ts`、`tests/test_api.py`。
 - 契约变更视为破坏性变更，需迁移说明与契约测试。阶段 9 为 `binary` 预构建 manifest 增加受限例外：`extensions.prebuild=true` 时允许 `build_artifact_id=null`；最终 binary manifest 仍必须回指构建产物。阶段 9 后遗留取舍见 `docs/决策台账.md` D18 与 `docs/状态.md` §8 L12–L19（继续开发，不静默删除）。
 
 ## 文档分工
