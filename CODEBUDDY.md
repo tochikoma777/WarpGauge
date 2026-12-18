@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.29 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-17
+> **当前版本**：v0.31 · **对应 tag**：`v0.10.0` · **生成日期**：2026-12-18
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -58,11 +58,11 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 
 **依赖口径**：Python 需 3.11（`pyproject.toml` 要求 `>=3.11,<4`）；`-e '.[dev]'` 会装好运行时依赖与 `pytest` / `httpx` / `pytest-cov`；`torch` / `triton` 属 `[gpu]`，CI 不装，相关测试模块靠 `pytest.importorskip` 跳过。本地真实测量需 `-e '.[gpu]'`；RTX 5060（sm_120）用上面的 cu128 index 装 torch，Linux x86_64 下 triton 通常随 torch wheel 带入，缺失时用 `.[gpu]` 补装。CUTLASS 基线用 `.[cutlass]`（`nvidia-cutlass-dsl==4.9.0`）；系统 `nvcc` 12.4 不支持 sm_120，PyTorch/Triton 不依赖它，C++ CUTLASS 未支持。前端命令均需 Node.js 20 LTS。本地 CUDA 源码构建另需隔离 CUDA >=12.8 工具链（`WARP_GAUGE_CUDA_HOME` 指向含 `bin/nvcc` 且支持 `compute_120` 的前缀，阶段 9 实测 `tmp/stage8-runs/l1/cuda128-conda`，`nvcc` 12.8.93）；预编译 `.so` 模式不调用 nvcc，但仍需当前 torch/Python ABI 与 CUDA 可加载。
 
-**路径与版本口径**：CLI 的 `--data` 默认 `tmp/runs`（`cli.py:43`，`tmp/` 已被忽略），省略时写到该目录；`pyproject.toml` 包版本恒为 `0.0.0`，阶段版本只看 git tag（当前 `v0.10.0`，阶段 10 已收尾，阶段 11 任务卡待 `/start`；`v0.9.0` 为上一阶段），不要从包版本判断阶段。
+**路径与版本口径**：CLI 的 `--data` 默认 `tmp/runs`（`cli.py:43`，`tmp/` 已被忽略），省略时写到该目录；`pyproject.toml` 包版本恒为 `0.0.0`，阶段版本只看 git tag（当前最新 tag `v0.10.0`，为阶段 10 代码里程碑；阶段 11 L7 结项审查已收尾（纯文档，无 tag）并获负责人 2026-12-18 阶段性结项确认；阶段 12 L20 UI 深度优化任务卡已建立（`docs/任务卡/任务卡-阶段12-UI深度优化.md`），待负责人 `/clear` → `/init` → `/start` 开工；`v0.9.0` 为上一阶段），不要从包版本判断阶段。
 
 **全新 clone 首跑**：建 venv 并装 `.[dev]` → `CI=1 python tests/check_docs.py` → `CI=1 python -m pytest tests/ -q`。无 torch 时正确性 / 测量模块自动跳过，其余应全绿；本地完整文档校验（不带 `CI=1`）要求两个未入库输入件存在，只由负责人执行。
 
-**`/start` 纪律**：先读 `docs/状态.md` 全文 → `CODEBUDDY.md` → 当前任务卡 §0 点名章节；禁止全量读长文档，经验库只按章节查。卡内阶段与状态不一致、无未完成任务卡、最大卡标「挂起」、或卡内引用缺失 → 停下上报，不自行开工。
+**`/start` 纪律**：先读 `docs/状态.md` 全文 → `CODEBUDDY.md` → 当前任务卡 §0 点名章节；禁止全量读长文档，经验库只按章节查。卡内阶段与状态不一致、无未完成任务卡、最大卡标「挂起」、或卡内引用缺失 → 停下上报，不自行开工。当前阶段 12 任务卡已建立并按 `docs/状态.md` 生效；不得擅自跳阶段或换卡。
 
 ## 1. 这个仓库是什么
 
@@ -76,7 +76,7 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 **当前可执行链路**：`candidate submit` → GateDecision（人工 `approved` / `rejected`）→ `build`（固定 commit 快照 + 产物 hash + builder digest；支持本地源码、外部 GitHub 固定 commit tarball/按文件快照、本地 CUDA 源码受控构建与预编译 `.so` 二进制注册）→ `run --build-artifact` 正确性门禁（按 manifest `dtype_support` / `shape_constraints` 记 `skipped + reason`）→ 组件固定协议计时（`attention_warm_v1` / `gemm_warm_v1` / `activation_warm_v1` / `norm_warm_v1` / `rope_warm_v1` / `fused_gemm_warm_v1` / `sampling_warm_v1` / `sampling_v2_warm_v1` / `kv_cache_warm_v1` / `quant_gemm_warm_v1` / `moe_warm_v1`）→ append-only RunRecord → ViewMetric / 稳定性派生 → ChartSpec → 只读 API（`/health` `/environment` `/runs` `/views` `/charts` `/diagnosis` `/manifests` `/candidates` `/builds` 含 `/builds/{id}/log` `/coverage`，完整路由见 §4.2）→ React 图表 / 候选区 / SVG 导出；`warp-gauge diagnose`（`cuda_events` / `nsys` / `ncu` 自动采集解析）从 timing 父记录派生 timeline / profiling RunRecord 与 DiagnosticReport / RuleHit，经 `/diagnosis` 与前端下钻展示；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
 
-**当前阶段**：阶段 10（UI 门面完善与交互体验收口）已收尾（2026-12-17，tag `v0.10.0`，代码/测试提交 `a28c24b` / `1a7fba0`，tag 指向 `1a7fba0`，收尾文档提交在 tag 之后）：完成真实浏览器审视与修复、L17（Playwright 浏览器级测试 / 10 张截图与视觉回归基线 / 导出下载断言）、`/builds/{build_artifact_id}/log` 只读构建日志查看与下载（默认过滤 private / closed，前端按 include_private 展示）、规则引导到复测图联动、图表点位/单元格下钻与 tooltip/图例/失败点链路、候选/构建/本地 CUDA 结构化元数据；L17 关闭；负责人 2026-12-17 反馈当前 UI 不完全满意、后期再优化（登记 L20）；阶段 11 L7 结项审查任务卡 `docs/任务卡/任务卡-阶段11-L7结项审查.md` 已建待 `/start`，未开始下一阶段、未宣布项目完成。阶段 9 已收尾（2026-12-16，tag `v0.9.0`，代码/测试提交 `f30b9a7` / `db0cf2e` / `9a8954c` / `633f0c2`，含 UI 门面强化与本地 CUDA 接入）；阶段 8/7/6 已收尾（`v0.8.0` / `v0.7.0` / `v0.6.0`）。
+**当前阶段**：阶段 10（UI 门面完善与交互体验收口）已收尾（2026-12-17，tag `v0.10.0`，代码/测试提交 `a28c24b` / `1a7fba0`，tag 指向 `1a7fba0`，收尾文档提交在 tag 之后）：完成真实浏览器审视与修复、L17（Playwright 浏览器级测试 / 10 张截图与视觉回归基线 / 导出下载断言）、`/builds/{build_artifact_id}/log` 只读构建日志查看与下载（默认过滤 private / closed，前端按 include_private 展示）、规则引导到复测图联动、图表点位/单元格下钻与 tooltip/图例/失败点链路、候选/构建/本地 CUDA 结构化元数据；L17 关闭；负责人 2026-12-17 反馈当前 UI 不完全满意、后期再优化（登记 L20）；阶段 11 L7 结项审查已收尾并归档（纯文档阶段无代码 tag；结项审查报告 `docs/记录/验收报告/结项审查-2026-12-17.md` 与阶段 11 验收报告已归档）；负责人 2026-12-18 确认阶段性结项，不代表原始需求 N1–N10 全部完成、未宣布项目全部完成。后续按优先级 `L20` UI → `L16` 工程化与双语 → `L13` 自动发现源 → `L14` 多版本 A/B → `L15` 高级剖析 → `L18` Roofline → `L19` 自定义算子 / HIP → `L12` 完整 FlashAttention 推进；L4 / L11 保持接受不关闭。阶段 10 已收尾（2026-12-17，tag `v0.10.0`，代码/测试提交 `a28c24b` / `1a7fba0`，含真实浏览器审视与修复、L17、构建日志查看下载、规则引导与图表下钻）；阶段 9 已收尾（2026-12-16，tag `v0.9.0`，含 UI 门面强化与本地 CUDA 接入）；阶段 8/7/6 已收尾（`v0.8.0` / `v0.7.0` / `v0.6.0`）。阶段 12 L20 UI 深度优化任务卡已建立（`docs/任务卡/任务卡-阶段12-UI深度优化.md`），待负责人 `/clear` → `/init` → `/start` 开工；当前未开始阶段 12。
 
 当前已建 `src/warp_gauge/`、`web/`、`recipes/`、`examples/local_cuda/`；`datasets/` 尚无实际用例，未建空壳。无 lint / 诊断命令；构建使用 `npm --prefix web run build`。
 
@@ -313,10 +313,10 @@ sources/<build_artifact_id>/  # 外部构建运行时解包缓存（可重建）
 
 权威来源是 `docs/状态.md`；这里只留干活会用到的指针，不复述明细。
 
-- 当前阶段：阶段 10 UI 门面完善与交互体验收口已收尾（2026-12-17，tag `v0.10.0`，代码/测试提交 `a28c24b` / `1a7fba0`）：真实浏览器审视/修复、L17 浏览器级测试/截图/视觉回归/下载断言已完成（10 张基线、3 个下载证据）；`/builds/{id}/log` 只读日志查看/下载完成并过滤私有；N6/N7 规则引导复测图、图表下钻/tooltip/图例与元数据展示完成；L17 关闭，L20 登记（负责人反馈 UI 后期再优化）；阶段 11 L7 结项审查任务卡已建待 `/start`，未开始下一阶段、未宣布完成。阶段 9 已收尾（2026-12-16，tag `v0.9.0`，L1 受控范围关闭）；阶段 8/7/6 已收尾。
+- 当前阶段：阶段 10 UI 门面完善与交互体验收口已收尾（2026-12-17，tag `v0.10.0`，代码/测试提交 `a28c24b` / `1a7fba0`）：真实浏览器审视/修复、L17 浏览器级测试/截图/视觉回归/下载断言已完成（10 张基线、3 个下载证据）；`/builds/{id}/log` 只读日志查看/下载完成并过滤私有；N6/N7 规则引导复测图、图表下钻/tooltip/图例与元数据展示完成；L17 关闭，L20 登记（负责人反馈 UI 后期再优化）。阶段 11 L7 结项审查已收尾并归档（纯文档阶段无代码 tag；结项审查报告 `docs/记录/验收报告/结项审查-2026-12-17.md` 与阶段 11 验收报告已归档）；负责人 2026-12-18 确认阶段性结项（不代表原始需求 N1–N10 全部完成、未宣布项目全部完成），任务卡已归档本地 `tmp/`，阶段 12 L20 UI 深度优化任务卡已建立待 `/start`、未开始阶段 12。后续按优先级 `L20` UI → `L16` 工程化与双语 → `L13` 自动发现源 → `L14` 多版本 A/B → `L15` 高级剖析 → `L18` Roofline → `L19` 自定义算子 / HIP → `L12` 完整 FlashAttention 推进；L4 / L11 保持接受不关闭。阶段 9 已收尾（2026-12-16，tag `v0.9.0`，L1 受控范围关闭）；阶段 8/7/6 已收尾。
 - 跨会话稳定性结论、成本账单：`—`（空态）。
 - 未获得 / 未实现：FlashAttention 完整构建（仅 forward-only head_dim<=64 / bf16；fp16 门禁失败未放宽；backward / dropout / alibi / softcap / local / 其他 head dim 被裁剪）、容器 digest、跨机稳定性、峰值带宽 / roofline；CUTLASS C++ 工具链（系统 nvcc 12.4 不支持 sm_120，基线走 `nvidia-cutlass-dsl==4.9.0`）；KV cache v2 / 量化扩展 / MoE v2；通信 / 多卡（L11 继续遗留，不申请云端、不伪造）。
 - 已装 `nsys 2026.6.1` / `ncu 2025.3.1`（`~/.local/bin`）；`ncu` 需 Windows 宿主开启 GPU 计数器权限；`diagnose --tool nsys|ncu` 已自动调用 / 解析，失败保留 `not_available + reason`（L8 已关闭）。
 - 本地 CUDA 工具链：系统 `nvcc 12.4.99` 不支持 sm_120；阶段 9 本地源码构建使用隔离 conda CUDA 12.8.93（`tmp/stage8-runs/l1/cuda128-conda`，`WARP_GAUGE_CUDA_HOME`），实际源码构建 / 二进制 / FlashAttention 证据见 `docs/记录/数据源手册.md` §3.9。
-- 测试项数、覆盖率、历史 tag 与验收报告见 `docs/状态.md` 与 `docs/记录/验收报告/`（阶段 10 实测 2026-12-17：pytest 190 / vitest 19 / Playwright E2E 通过（10 截图 + 3 下载 + 视觉回归基线）；覆盖率 pytest 72%（4756 statements / 1335 missed）/ vitest 70.58% statements（62.27% branches / 67.16% functions）；`npm --prefix web run build` 通过；`check_docs.py` 通过）。
+- 测试项数、覆盖率、历史 tag 与验收报告见 `docs/状态.md` 与 `docs/记录/验收报告/`（阶段 10 实测 2026-12-17：pytest 190 / vitest 19 / Playwright E2E 通过（10 截图 + 3 下载 + 视觉回归基线）；覆盖率 pytest 72%（4756 statements / 1335 missed）/ vitest 70.58% statements（62.27% branches / 67.16% functions）；`npm --prefix web run build` 通过；`check_docs.py` 通过）。阶段 11 验收报告与 `结项审查-2026-12-17.md` 已归档；当前 pytest 收集仍为 190 项，阶段 11 无代码变更。
 - 开发期恢复依据：状态 + 规约 + 命令 + 任务卡；不依赖启动期输入件。
