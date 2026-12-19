@@ -3,7 +3,7 @@
 This file provides guidance to CodeBuddy Code when working with code in this repository.
 
 > **文件名**：CODEBUDDY.md（固定，不带版本号）
-> **当前版本**：v0.36 · **对应 tag**：`v0.11.0` · **生成日期**：2026-12-19
+> **当前版本**：v0.37 · **对应 tag**：`v0.12.0` · **生成日期**：2026-12-19
 > **维护方**：Agent · **上游文档**：执行手册 · 设计方案
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：在这个仓库里干活要守什么
@@ -65,7 +65,7 @@ This file provides guidance to CodeBuddy Code when working with code in this rep
 
 **全新 clone 首跑**：建 venv 并装 `.[dev]` → `CI=1 python tests/check_docs.py` → `CI=1 python -m pytest tests/ -q`。无 torch 时正确性 / 测量模块自动跳过，其余应全绿；本地完整文档校验（不带 `CI=1`）要求两个未入库输入件存在，只由负责人执行。
 
-**`/start` 纪律**：先读 `docs/状态.md` 全文 → `CODEBUDDY.md` → 当前任务卡 §0 点名章节；禁止全量读长文档，经验库只按章节查。卡内阶段与状态不一致、无未完成任务卡、最大卡标「挂起」、或卡内引用缺失 → 停下上报，不自行开工。阶段 14 L20 UI 深度再优化执行完成（2026-12-19），待负责人验收与 `/end` 收尾（执行期间未打 tag）；当前任务卡仍为 `docs/任务卡/任务卡-阶段14-L20-UI深度再优化.md`；`L20` 保持未关闭（需负责人确认）；不得自行 `/end` 或开始下一阶段。
+**`/start` 纪律**：先读 `docs/状态.md` 全文 → `CODEBUDDY.md` → 当前任务卡 §0 点名章节；禁止全量读长文档，经验库只按章节查。卡内阶段与状态不一致、无未完成任务卡、最大卡标「挂起」、或卡内引用缺失 → 停下上报，不自行开工。阶段 14 L20 UI 深度再优化已收尾（2026-12-19，tag `v0.12.0`，代码提交 `ba25e08`，含 3 轮审查反馈修复）；当前任务卡为 `docs/任务卡/任务卡-阶段15-L16-工程化与双语.md`，待新会话 `/start` 进入阶段 15；`L20` 保持未关闭（需负责人确认）；不得自行开工或跳阶段。
 
 ## 1. 这个仓库是什么
 
@@ -79,7 +79,7 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 
 **当前可执行链路**：`candidate submit` → GateDecision（人工 `approved` / `rejected`）→ `build`（固定 commit 快照 + 产物 hash + builder digest；支持本地源码、外部 GitHub 固定 commit tarball/按文件快照、本地 CUDA 源码受控构建与预编译 `.so` 二进制注册）→ `run --build-artifact` 正确性门禁（按 manifest `dtype_support` / `shape_constraints` 记 `skipped + reason`）→ 组件固定协议计时（`attention_warm_v1` / `gemm_warm_v1` / `activation_warm_v1` / `norm_warm_v1` / `rope_warm_v1` / `fused_gemm_warm_v1` / `sampling_warm_v1` / `sampling_v2_warm_v1` / `kv_cache_warm_v1` / `quant_gemm_warm_v1` / `moe_warm_v1`）→ append-only RunRecord → ViewMetric / 稳定性派生 → ChartSpec → 只读 API（`/health` `/environment` `/runs` `/views` `/charts` `/diagnosis` `/manifests` `/candidates` `/builds` 含 `/builds/{id}/log` `/coverage`，完整路由见 §4.2）→ React 图表 / 候选区 / SVG 导出；`warp-gauge diagnose`（`cuda_events` / `nsys` / `ncu` 自动采集解析）从 timing 父记录派生 timeline / profiling RunRecord 与 DiagnosticReport / RuleHit，经 `/diagnosis` 与前端下钻展示；文档链路仍由 `tests/test_docs.py` 通过 `subprocess` 调用 `tests/check_docs.py` 校验；`.github/workflows/pr-smoke.yml` 在 `pull_request` 与 `push: main` 触发，Python 3.11，以 `CI=1` 复跑 `check_docs.py` 与 `pytest`。
 
-**当前阶段**：阶段 14 L20 UI 深度再优化执行完成待验收（2026-12-19，按阶段 13 全部已采纳决定实施 W1–W6；验收报告 `docs/记录/验收报告/阶段14-—-2026-12-19.md`；执行期间未打 tag；`L20` 未关闭，需负责人确认）；阶段 13 UI 方案探讨已收尾（纯文档，无 tag）；阶段 12 已收尾（tag `v0.11.0`）。完整阶段历史、遗留项与优先级以 `docs/状态.md` 为准。
+**当前阶段**：阶段 14 L20 UI 深度再优化已收尾（2026-12-19，tag `v0.12.0`，代码提交 `ba25e08`；含 W1–W6 与 3 轮审查反馈修复；验收报告 `docs/记录/验收报告/阶段14-—-2026-12-19.md`；`L20` 仍未关闭，待负责人确认）；阶段 15 L16 工程化与双语任务卡已建立待 `/start`；阶段 13 已收尾（纯文档，无 tag）；阶段 12 已收尾（`v0.11.0`）。完整阶段历史、遗留项与优先级以 `docs/状态.md` 为准。
 
 当前已建 `src/warp_gauge/`、`web/`、`recipes/`、`examples/local_cuda/`；`datasets/` 尚无实际用例，未建空壳。无 lint / 诊断命令；构建使用 `npm --prefix web run build`。
 
@@ -172,7 +172,7 @@ WarpGauge 是**可信 LLM 算子实验台**：按 LLM 组件枚举实现，先�
 | `src/warp_gauge/adapters/` | `ADAPTERS` 注册表、manifest 工厂、Triton Attention / GEMM / `triton_silu` / `triton_rmsnorm` / `triton_rope` / `triton_fused_gemm` / `triton_sampling` / `triton_sampling_v2` / `triton_kv_cache` / `triton_quant_gemm` / `triton_moe` 与 `cublas_gemm` 实现 |
 | `tests/check_docs.py` | 零依赖文档校验；`tests/test_docs.py` 以 `subprocess` 复用 |
 | `web/e2e/ui.e2e.mjs` | Playwright 浏览器级 E2E：真实证据数据（`local-data` / `stage6` 公开数据 / `stage8` 诊断数据）覆盖页面/主题/响应式/首屏几何/构建日志查看下载/公开报告（`views` 摘要 + 内联 SVG）/独立可读 SVG/规则引导单开手风琴与图皮下钻；空态/错误态/失败态/部分失败态 route fixture；16 张截图与像素容差视觉回归基线 `web/e2e/baselines/`，证据 `tmp/stage12-evidence/browser/` |
-| `web/src/` | 只读前端：`App.tsx` 数据分区加载/错误重试/主题解析/紧凑 Hero/全局水印/4 KPI 去重与口径说明/吸顶导航/面板编排，`panels/ChartsPanel.tsx`（dtype 工具条与范围标注）/ `DiagnosisPanel.tsx`（摘要优先、原始折叠、诊断运行表折叠）/ `CandidatesPanel.tsx`（主从布局、闸门/可见性筛选、日志面板）/ `RunsPanel.tsx`（查看诊断、无诊断空态、行展开详情），`CoverageMap.tsx` 紧凑覆盖选择条与可访问 manifest 实现详情（复制 impl_id），`guidance.ts` 规则引导表（含复测图锚点），`report.ts` 公开 HTML 报告（`/views` 摘要 + 内联 SVG/数据表 + 私有过滤提示 + 按实现热力），`charts.tsx` 响应式图表、Pareto 网格/重叠、对比 CI 对齐/排序、热力图按实现选择/色阶图例/shape 定义、稳定性交互/8 色/空指标说明、血缘摘要与可复制 hash、失败热力格显式标注、可访问数据表与点/单元格下钻，`chartUtils.ts` 纯布局/热力/格式化原语，`constants.ts` 标签单一来源，`api.ts` / `clipboard.ts`，`export.ts` 内嵌样式 SVG 导出 + `countPublicDataNodes` 空图检测，`format.ts` 纯格式化/manifest/shape 摘要函数，`styles.css` 设计系统/主题 token/响应式/深色对比，`types.ts` 契约类型 |
+| `web/src/` | 只读前端：`App.tsx` 数据分区加载/错误重试/主题解析/紧凑 Hero/环境参数与测量水印分组/4 KPI 去重与口径说明/吸顶导航/面板编排/运行记录→诊断与血缘定位高亮，`panels/ChartsPanel.tsx`（dtype 工具条与范围标注、诊断/高亮透传）/ `DiagnosisPanel.tsx`（摘要优先、条目默认折叠、原始字段/证据折叠、诊断运行表折叠、定位高亮）/ `CandidatesPanel.tsx`（主从布局、闸门/可见性筛选、日志面板）/ `RunsPanel.tsx`（仅对有诊断提供「查看诊断」、无诊断空态、行展开详情、查看血缘定位高亮），`CoverageMap.tsx` 紧凑覆盖选择条、可访问 manifest 实现详情（复制 impl_id）、固定高度详情卡与内部滚动，`guidance.ts` 规则引导表（含复测图锚点），`report.ts` 公开 HTML 报告（`/views` 摘要 + 内联 SVG/数据表 + 私有过滤提示 + 按实现热力），`charts.tsx` 响应式图表、Pareto 编号点+可点击 key+横轴缩放/平移、对比 CI 对齐/排序、热力图按实现选择/色阶图例/shape 定义、稳定性折线/圆圈图例/轴标签抽样旋转/选中详情、血缘按 adapter 聚合+对齐+诊断可用性+定位高亮、失败热力格显式标注、可访问数据表与点/单元格下钻，`chartUtils.ts` 纯布局/热力/格式化原语，`constants.ts` 标签单一来源，`api.ts` / `clipboard.ts`，`export.ts` 内嵌样式 SVG 导出 + `countPublicDataNodes` 空图检测，`format.ts` 纯格式化/manifest/shape 摘要函数，`styles.css` 设计系统/主题 token/响应式/深色对比，`types.ts` 契约类型 |
 | `recipes/` | 可复现实验配方：各组件 `*_smoke.json`、GEMM baseline / fp16 对比、外部固定 commit 候选与本地 CUDA 示例配方 |
 | `examples/local_cuda/` | 本地 CUDA 示例算子与候选卡（`silu.cu` / `gemm.cu` 及对应 `*_candidate.json`）、FlashAttention forward-only 受控准备脚本与候选 |
 
@@ -294,7 +294,7 @@ sources/<build_artifact_id>/  # 外部构建运行时解包缓存（可重建）
 - `CI=1` 只影响 `tests/check_docs.py` 跳过两个未入库输入件；`pytest` 仍全量收集，缺 torch 的模块自然跳过。
 - `web/vite.config.ts` 的 `test.environment` 默认 `node`；需要 DOM 的测试在文件首行加 `// @vitest-environment jsdom`（如 `web/src/App.test.tsx`）；覆盖率只统计 `src/**/*.{ts,tsx}`（排除测试文件）。
 - 浏览器级 E2E 使用 `playwright` 1.52.0（`web/e2e/ui.e2e.mjs`，独立于 vitest/CI）；截图与视觉回归基线提交在 `web/e2e/baselines/`（16 张，Canvas 逐像素容差默认 0.003），新运行证据默认落 `tmp/stage14-evidence/browser/`（不覆盖历史 `stage10` / `stage12` 证据），可用 `WG_E2E_EVIDENCE` 指定绝对路径（`npm --prefix web` 下相对路径会相对 `web/` 解析）。主流程默认 `tmp/stage9-runs/local-data`（全私有 → 导出 SVG 阻止空图），公开报告流默认 `tmp/stage6-runs/data`，诊断流默认 `tmp/stage8-runs/data`，可分别用 `WG_E2E_DATA` / `WG_E2E_PUBLIC_DATA` / `WG_E2E_DIAG_DATA` 覆盖；空态/错误态/失败态/部分失败态用 route fixture。脚本自动查找 `~/.cache/ms-playwright/chromium-*`；缺少系统库时可用 `WG_BROWSER_LIBS` 指向运行库目录（本机实测以 conda nss/nspr + 本地解包 `libasound2t64` 组成目录注入）。
-- **测试规模与覆盖率**：阶段 14 实测 2026-12-19：pytest 194 passed（覆盖率 72%，4778 statements / 1336 missed）；vitest 46 passed（89.99% statements / 67.51% branches / 79.22% functions）；E2E 16 张基线（人工逐张核对后刷新）+ 4 个下载 + 全私有导出阻止提示 `export-blocked.txt`；证据 `tmp/stage14-evidence/browser/`（不改历史 `stage12` 证据）。仍以当次 `pytest --collect-only -q` 与 `npm --prefix web run coverage` 输出为准；CI 的 Python 收集项少于本地（torch 模块整体跳过），两边数字不可直接对比。
+- **测试规模与覆盖率**：阶段 14 最终实测 2026-12-19：pytest 194 passed（覆盖率 72%，4778 statements / 1336 missed）；vitest 47 passed（89.94% statements / 68.57% branches / 79.76% functions）；E2E 16 张基线（人工逐张核对后刷新并二次回归）+ 4 个下载 + 全私有导出阻止提示 `export-blocked.txt`；最终证据 `tmp/stage14-evidence/browser/`（不改历史 `stage12` 证据）。仍以当次 `pytest --collect-only -q` 与 `npm --prefix web run coverage` 输出为准；CI 的 Python 收集项少于本地（torch 模块整体跳过），两边数字不可直接对比。
 
 ## 5. 每阶段收尾
 
@@ -314,16 +314,16 @@ sources/<build_artifact_id>/  # 外部构建运行时解包缓存（可重建）
 
 ## 6. 文档体系
 
-不在此维护第二份索引：按问题找文档看 `README.md` 的「文档」表；当前阶段、任务卡与验收报告看 `docs/状态.md` §4；阶段 12 第一轮 UI 审视输入见 `docs/记录/UI/L20-审视记录-2026-12-18.md`；阶段 13 讨论记录与优化决定见 `docs/记录/UI/L20-讨论记录-2026-12-19.md`；用户指南见 `docs/指南/UI使用指南与常见问题.md`；下阶段为阶段 14 L20 UI 深度再优化（任务卡 `docs/任务卡/任务卡-阶段14-L20-UI深度再优化.md`，待 `/start`）。新增 / 重命名核心文档时，两份索引与 `tests/check_docs.py` 的 `REQUIRED_PATHS` / `HEADER_DOCS` 一起改。
+不在此维护第二份索引：按问题找文档看 `README.md` 的「文档」表；当前阶段、任务卡与验收报告看 `docs/状态.md` §4；阶段 12 第一轮 UI 审视输入见 `docs/记录/UI/L20-审视记录-2026-12-18.md`；阶段 13 讨论记录与优化决定见 `docs/记录/UI/L20-讨论记录-2026-12-19.md`；用户指南见 `docs/指南/UI使用指南与常见问题.md`；下阶段为阶段 15 L16 工程化与双语（任务卡 `docs/任务卡/任务卡-阶段15-L16-工程化与双语.md`，待 `/start`）。新增 / 重命名核心文档时，两份索引与 `tests/check_docs.py` 的 `REQUIRED_PATHS` / `HEADER_DOCS` 一起改。
 
 ## 7. 当前空态与阶段事实
 
 权威来源是 `docs/状态.md`；这里只留干活会用到的指针，不复述明细。
 
-- 当前阶段：阶段 14 L20 UI 深度再优化执行完成待验收（2026-12-19，未打 tag），验收报告 `docs/记录/验收报告/阶段14-—-2026-12-19.md`；`L20` 保持未关闭（需负责人确认）；权威状态、历史 tag、优先级与验收报告指针见 `docs/状态.md` 与 `docs/记录/验收报告/`。
+- 当前阶段：阶段 14 L20 UI 深度再优化已收尾（2026-12-19，tag `v0.12.0`，代码提交 `ba25e08`），验收报告 `docs/记录/验收报告/阶段14-—-2026-12-19.md`；下一阶段任务卡 `docs/任务卡/任务卡-阶段15-L16-工程化与双语.md`（待 `/start`）；`L20` 保持未关闭（需负责人确认）；权威状态、历史 tag、优先级与验收报告指针见 `docs/状态.md` 与 `docs/记录/验收报告/`。
 - 跨会话稳定性结论、成本账单：`—`（空态）。
 - 未获得 / 未实现：FlashAttention 完整构建（仅 forward-only head_dim<=64 / bf16；fp16 门禁失败未放宽；backward / dropout / alibi / softcap / local / 其他 head dim 被裁剪）、容器 digest、跨机稳定性、峰值带宽 / roofline；CUTLASS C++ 工具链（系统 nvcc 12.4 不支持 sm_120，基线走 `nvidia-cutlass-dsl==4.9.0`）；KV cache v2 / 量化扩展 / MoE v2；通信 / 多卡（L11 继续遗留，不申请云端、不伪造）。
 - 已装 `nsys 2026.6.1` / `ncu 2025.3.1`（`~/.local/bin`）；`ncu` 需 Windows 宿主开启 GPU 计数器权限；`diagnose --tool nsys|ncu` 已自动调用 / 解析，失败保留 `not_available + reason`（L8 已关闭）。
 - 本地 CUDA 工具链：系统 `nvcc 12.4.99` 不支持 sm_120；阶段 9 本地源码构建使用隔离 conda CUDA 12.8.93（`tmp/stage8-runs/l1/cuda128-conda`，`WARP_GAUGE_CUDA_HOME`），实际源码构建 / 二进制 / FlashAttention 证据见 `docs/记录/数据源手册.md` §3.9。
-- 测试项数、覆盖率、历史 tag 与验收报告见 `docs/状态.md` 与 `docs/记录/验收报告/`（阶段 14 实测 2026-12-19：pytest 194 / vitest 46 / Playwright E2E 通过（16 截图 + 4 下载 + `export-blocked.txt` + 像素容差 0.003 视觉回归）；覆盖率 pytest 72%（4778 statements / 1336 missed）/ vitest 89.99% statements（67.51% branches / 79.22% functions）；`npm --prefix web run build` 通过（JS 248.32 kB / CSS 30.05 kB）；`check_docs.py` 通过；真实补数 `tmp/stage14-data/` 19 条 timing / 3 会话同日 / 跨日期未完成 ⚠️）。
+- 测试项数、覆盖率、历史 tag 与验收报告见 `docs/状态.md` 与 `docs/记录/验收报告/`（阶段 14 最终实测 2026-12-19：pytest 194 / vitest 47 / Playwright E2E 通过（16 截图 + 4 下载 + `export-blocked.txt` + 像素容差 0.003 视觉回归）；覆盖率 pytest 72%（4778 statements / 1336 missed）/ vitest 89.94% statements（68.57% branches / 79.76% functions）；`npm --prefix web run build` 通过（JS 254.20 kB / CSS 35.63 kB）；`check_docs.py` 通过；真实补数 `tmp/stage14-data/` 19 条 timing / 3 会话同日 / 跨日期未完成 ⚠️）。
 - 开发期恢复依据：状态 + 规约 + 命令 + 任务卡；不依赖启动期输入件。

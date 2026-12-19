@@ -10,8 +10,8 @@
   <img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="license"/>
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="python"/>
   <img src="https://img.shields.io/badge/node-20%20LTS-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" alt="node"/>
-  <img src="https://img.shields.io/badge/tests-pytest%20194%20%C2%B7%20vitest%2046-brightgreen?style=flat-square" alt="tests"/>
-  <img src="https://img.shields.io/badge/coverage-pytest%2072%25%20%C2%B7%20vitest%2089.99%25-yellowgreen?style=flat-square" alt="coverage"/>
+  <img src="https://img.shields.io/badge/tests-pytest%20194%20%C2%B7%20vitest%2047-brightgreen?style=flat-square" alt="tests"/>
+  <img src="https://img.shields.io/badge/coverage-pytest%2072%25%20%C2%B7%20vitest%2089.94%25-yellowgreen?style=flat-square" alt="coverage"/>
   <img src="https://img.shields.io/github/actions/workflow/status/tochikoma777/WarpGauge/pr-smoke.yml?style=flat-square&label=CI" alt="CI"/>
 </p>
 
@@ -38,7 +38,7 @@ WarpGauge 把「正确性门禁 → 固定协议计时 → 不可变记录 → �
 - **完整测量血缘**：append-only `RunRecord` + 内容寻址产物 + 环境指纹；图上的点可下钻到原始测量。
 - **测试与分析分离**：计时、时间线、深度剖析三类记录分列；`cuda_events` / `nsys` / `ncu` 自动解析，剖析数字只进诊断区。
 - **人工闸门与私有隔离**：候选需人工 `approved` 才能构建；私有实现默认 `private`，不进公开导出与报告。
-- **美且可信的可视化**：图表自带问句、测量条件水印与失败点；显式 dtype 切换、热力图按实现拆分与 shape 定义、可访问实现元数据详情、交互下钻、SVG 空图导出阻止与公开 HTML 报告导出。
+- **美且可信的可视化**：图表自带问句、环境参数/测量水印与失败点；Pareto 编号点与横轴缩放、显式 dtype 切换、热力图按实现拆分与 shape 定义、稳定性/血缘可定位高亮、可访问实现元数据详情、交互下钻、SVG 空图导出阻止与公开 HTML 报告导出。
 - **多实现接入**：PyTorch / Triton / cuBLAS / CUTLASS CuTe DSL / 本地 CUDA C++ 源码与预编译 `.so`。
 
 ## 界面预览

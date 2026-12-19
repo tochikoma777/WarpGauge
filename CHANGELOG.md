@@ -1,14 +1,14 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.23 · **对应 tag**：`v0.11.0` · **生成日期**：2026-12-19
+> **当前版本**：v0.24 · **对应 tag**：`v0.12.0` · **生成日期**：2026-12-19
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
 
-## [Unreleased] — 阶段 14（2026-12-19，执行完成待验收；未打 tag）
+## [0.12.0] - 2026-12-19
 
-阶段 14 L20 UI 深度再优化（按阶段 13 已采纳决定实施 W1–W6）：数据口径与可信展示、图表语义与可读性、页面降噪、导出与主题、真实数据补充与测试/文档刷新；不改变测量协议 / 正确性门禁 / RunRecord append-only / 公开导出私有过滤；负责人验收与 `/end` 前不创建 tag。
+阶段 14 L20 UI 深度再优化（按阶段 13 已采纳决定实施 W1–W6 并完成 3 轮审查反馈修复）；代码提交 `ba25e08`，tag `v0.12.0` 指向 `ba25e08`，收尾文档提交在 tag 之后；不改变测量协议 / 正确性门禁 / RunRecord append-only / 公开导出私有过滤；`L20` 保持未关闭（需负责人确认）。
 
 ### Added
 
@@ -18,12 +18,13 @@
 - 页面降噪与交互：诊断标题清理、摘要优先（可用/不可用数、去重命中规则、归因摘要）、原始 metrics/窗口/版本/证据折叠、诊断运行表默认折叠；候选与构建主从布局 + 闸门/可见性筛选 + 独立日志面板；运行记录「查看诊断」文案、无诊断空态与行展开详情（run_id/record_hash/manifest/dtype/shape/可见性/来源/构建/跳转）。
 - 导出与视觉：公开 SVG 导出前检测公开可见数据节点，全部 private/closed 时阻止导出空图并明确提示；公开 HTML 报告对本地私有数据过滤给出明确提示；按实现拆分公开报告热力图；深色模式卡片/图表边界与网格对比增强；16 张视觉回归基线人工逐张核对后刷新。
 - 真实补数：固定 HEAD `78c16cf` 新目录 `tmp/stage14-data/`（19 条真实 timing / 5 impl / attention 3 会话同日 + 3 dtype × 3 shape + gemm 2 dtype + activation）；未伪造日期，跨真实日期 ≥2 天未完成已登记 ⚠️。证据汇总 `tmp/stage14-evidence/summary.json`。
-- 测试：pytest 194 passed（新增 4 项图表/API 契约测试，覆盖率 72%，4778/1336 missed）；vitest 46 passed（新增 6 项热力图按实现/对比误差棒/导出空图检测/报告私有提示/App KPI 与 manifest/ dtype 与候选筛选，覆盖率 89.99% statements / 67.51% branches / 79.22% functions）；`npm --prefix web run build` 通过；Playwright E2E 通过（16 截图 + 4 下载 + `export-blocked.txt`，证据 `tmp/stage14-evidence/browser/`）；`CI=1 python tests/check_docs.py` 通过；零云端支出。
+- 审查反馈修复（3 轮 8+5+1 项）：环境参数与测量水印分组并移除重复环境行；覆盖详情固定高度/内部滚动与小字号；Pareto 编号点+可点击 key+横轴放大/缩小/平移/重置；稳定性折线 `fill` 修复、圆圈图例、轴标签抽样旋转与标题错开；血缘按 adapter 聚合、节点/统计文字对齐、从运行记录「查看血缘」定位高亮、仅对已有诊断显示「诊断」；诊断条目默认折叠且不重复通用规则；运行记录仅对已有诊断提供「查看诊断」并高亮对应诊断。
+- 测试：pytest 194 passed（覆盖率 72%，4778/1336 missed）；vitest 47 passed（覆盖率 89.94% statements / 68.57% branches / 79.76% functions）；`npm --prefix web run build` 通过（JS 254.20 kB / CSS 35.63 kB）；Playwright E2E 通过（16 截图 + 4 下载 + `export-blocked.txt`，最终证据 `tmp/stage14-evidence/browser/`）；`CI=1 python tests/check_docs.py` 通过；零云端支出。
 
 ### Changed
 
 - `web/src/charts.tsx` / `report.ts` / `export.ts` / `App.tsx` / `panels/` / `CoverageMap.tsx` / `styles.css` / `types.ts` / `format.ts` 与 `src/warp_gauge/charts.py` / `api.py` 按上述行为更新；README / CONTRIBUTING / 设计方案 / 数据源手册 / UI 指南 / 状态 / 功能总览 / 开发日志 / 成本预算 / CODEBUDDY / 文档维护日志同步。
-- 新增阶段 14 验收报告 `docs/记录/验收报告/阶段14-—-2026-12-19.md`；`L20` 保持未关闭（待负责人验收确认）；规则指引内容校验继续遗留。
+- 新增阶段 14 验收报告 `docs/记录/验收报告/阶段14-—-2026-12-19.md`；阶段 14 任务卡归档 `tmp/任务卡-阶段14-L20-UI深度再优化.md`；阶段 15 L16 工程化与双语任务卡已建立；`L20` 保持未关闭（待负责人确认）；规则指引内容校验继续遗留。
 
 ## [Unreleased] - 2026-12-19（阶段 13，已收尾）
 
