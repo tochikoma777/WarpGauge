@@ -44,6 +44,10 @@ def _summary(record: dict[str, Any]) -> dict[str, Any]:
         "parent_run_id": record.get("extensions", {}).get("parent_run_id"),
         "error_summary": record.get("error_summary"),
         "visibility": _visibility(record),
+        "source_commit": record.get("lineage", {}).get("source_commit"),
+        "build_artifact_id": record.get("lineage", {}).get("build_artifact_id"),
+        "env_fingerprint_id": record.get("env_fingerprint_id"),
+        "code_version": record.get("code_version"),
     }
 
 
@@ -201,6 +205,7 @@ def create_app(data_dir: Path | str) -> FastAPI:
     def list_charts(
         include_private: bool = Query(False),
         component: str = Query("attention"),
+        dtype: str | None = Query(None),
     ) -> dict[str, Any]:
         if component not in COMPONENTS:
             raise HTTPException(status_code=404, detail="component not found")
@@ -210,21 +215,36 @@ def create_app(data_dir: Path | str) -> FastAPI:
             environment_payload(),
             include_private=include_private,
             component=component,
+            dtype=dtype or None,
         )
         return {"count": len(charts), "charts": charts}
 
     @app.get("/charts/{chart_id}")
-    def get_chart(chart_id: str, include_private: bool = Query(False)) -> dict[str, Any]:
+    def get_chart(
+        chart_id: str,
+        include_private: bool = Query(False),
+        dtype: str | None = Query(None),
+    ) -> dict[str, Any]:
         records = [r for r in store.all() if _visible(r, include_private)]
+        dtypes = sorted(
+            {
+                str(record.get("extensions", {}).get("dtype") or "unknown")
+                for record in records
+                if record.get("run_class") == "timing"
+            }
+        )
+        candidates = [dtype] if dtype else [None, *dtypes]
         for component in COMPONENTS:
-            for chart in build_charts(
-                records,
-                environment_payload(),
-                include_private=include_private,
-                component=component,
-            ):
-                if chart["chart_id"] == chart_id:
-                    return chart
+            for selected_dtype in candidates:
+                for chart in build_charts(
+                    records,
+                    environment_payload(),
+                    include_private=include_private,
+                    component=component,
+                    dtype=selected_dtype,
+                ):
+                    if chart["chart_id"] == chart_id:
+                        return chart
         raise HTTPException(status_code=404, detail="chart not found")
 
     @app.get("/diagnosis")

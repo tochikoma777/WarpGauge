@@ -21,6 +21,9 @@ const FALLBACK_PALETTE: Record<string, string> = {
   "--series-2": "#7338c9",
   "--series-3": "#0e756d",
   "--series-4": "#b32663",
+  "--series-5": "#2f7d32",
+  "--series-6": "#9a5b13",
+  "--series-7": "#4f46e5",
   "--heat-0": "#eff6ff",
   "--heat-1": "#dbeafe",
   "--heat-2": "#93c5fd",
@@ -64,6 +67,7 @@ function embedStyles(palette: Record<string, string>): string {
   return `
 svg { font-family: "Inter", "Noto Sans SC", system-ui, sans-serif; color: ${color("--text")}; }
 .axis-line { stroke: ${color("--grid")}; stroke-width: 1; }
+.grid-line { stroke: ${color("--grid")}; stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.9; }
 .tick { fill: ${color("--muted")}; font-size: 12px; }
 .axis-label { fill: ${color("--muted")}; font-size: 12px; }
 .point-label { fill: ${color("--text")}; font-size: 12px; }
@@ -92,11 +96,23 @@ svg { font-family: "Inter", "Noto Sans SC", system-ui, sans-serif; color: ${colo
 .placeholder { fill: ${color("--surface-2")}; stroke: ${color("--border")}; }
 .empty-svg { fill: ${color("--muted")}; font-size: 13px; }
 .series { fill: none; stroke-width: 2; }
-.series-0 { stroke: ${color("--series-0")}; fill: ${color("--series-0")}; }
-.series-1 { stroke: ${color("--series-1")}; fill: ${color("--series-1")}; }
-.series-2 { stroke: ${color("--series-2")}; fill: ${color("--series-2")}; }
-.series-3 { stroke: ${color("--series-3")}; fill: ${color("--series-3")}; }
-.series-4 { stroke: ${color("--series-4")}; fill: ${color("--series-4")}; }
+.point-index { fill: #ffffff; font-size: 11px; font-weight: 800; pointer-events: none; }
+.series.series-0 { stroke: ${color("--series-0")}; fill: none; }
+.series.series-1 { stroke: ${color("--series-1")}; fill: none; }
+.series.series-2 { stroke: ${color("--series-2")}; fill: none; }
+.series.series-3 { stroke: ${color("--series-3")}; fill: none; }
+.series.series-4 { stroke: ${color("--series-4")}; fill: none; }
+.series.series-5 { stroke: ${color("--series-5")}; fill: none; }
+.series.series-6 { stroke: ${color("--series-6")}; fill: none; }
+.series.series-7 { stroke: ${color("--series-7")}; fill: none; }
+.series-point.series-0 { stroke: ${color("--series-0")}; fill: ${color("--series-0")}; }
+.series-point.series-1 { stroke: ${color("--series-1")}; fill: ${color("--series-1")}; }
+.series-point.series-2 { stroke: ${color("--series-2")}; fill: ${color("--series-2")}; }
+.series-point.series-3 { stroke: ${color("--series-3")}; fill: ${color("--series-3")}; }
+.series-point.series-4 { stroke: ${color("--series-4")}; fill: ${color("--series-4")}; }
+.series-point.series-5 { stroke: ${color("--series-5")}; fill: ${color("--series-5")}; }
+.series-point.series-6 { stroke: ${color("--series-6")}; fill: ${color("--series-6")}; }
+.series-point.series-7 { stroke: ${color("--series-7")}; fill: ${color("--series-7")}; }
 .selectable.selected .cell-rect { stroke: ${color("--accent")}; stroke-width: 2; }
 .selectable.selected .point-good,
 .selectable.selected .point-bad,
@@ -151,4 +167,16 @@ export function downloadSvg(
   anchor.click();
   anchor.remove();
   URL.revokeObjectURL(url);
+}
+
+export function countPublicDataNodes(svg: SVGSVGElement): {
+  total: number;
+  public: number;
+} {
+  const nodes = Array.from(svg.querySelectorAll("[data-visibility]"));
+  const hidden = nodes.filter((node) => {
+    const value = node.getAttribute("data-visibility");
+    return value === "private" || value === "closed";
+  });
+  return { total: nodes.length, public: nodes.length - hidden.length };
 }

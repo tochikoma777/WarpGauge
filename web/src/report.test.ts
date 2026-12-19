@@ -240,6 +240,14 @@ describe("buildReportHtml", () => {
     expect(html).toContain("local_cuda@1");
   });
 
+  it("adds an explicit notice when local private data was filtered from the public report", () => {
+    const html = buildReportHtml({ ...basePayload(), filteredPrivateLocal: true });
+    expect(html).toContain("当前为本地私有数据");
+    expect(html).toContain("公开报告已过滤 private / closed");
+    const publicOnly = buildReportHtml(basePayload());
+    expect(publicOnly).not.toContain("当前为本地私有数据");
+  });
+
   it("filters private/closed records, points, candidates and failures from the report", () => {
     const html = buildReportHtml(basePayload());
     expect(html).not.toContain("run-private");
@@ -310,14 +318,22 @@ describe("buildReportHtml", () => {
         data: {
           shape_ids: ["mha_base"],
           dtypes: ["fp16", "bf16"],
+          impl_ids: [hash],
+          shape_definitions: {
+            mha_base: { shape_id: "mha_base", B: 2, Hq: 8, Hkv: 8, Lq: 128, Lkv: 128, D: 64, causal: false },
+          },
           cells: [
             {
               shape_id: "mha_base",
               dtype: "fp16",
+              impl_id: hash,
+              adapter_version: "adapter@1",
               median_ms: 0.12,
               status: "failed",
               reason: "max_abs_diff exceeded",
-              impl_ids: [hash],
+              failed_count: 1,
+              total_count: 1,
+              failure_rate: { total: 1, failed: 1, rate: 1 },
               sample_count: 500,
               source_record_hashes: [],
               visibility: "public",
@@ -325,10 +341,14 @@ describe("buildReportHtml", () => {
             {
               shape_id: "mha_base",
               dtype: "bf16",
+              impl_id: hash,
+              adapter_version: "adapter@1",
               median_ms: 0.2,
               status: "passed",
               reason: null,
-              impl_ids: [hash],
+              failed_count: 0,
+              total_count: 1,
+              failure_rate: { total: 1, failed: 0, rate: 0 },
               sample_count: 500,
               source_record_hashes: [],
               visibility: "public",

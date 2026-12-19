@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { errorMessage, fetchJson, fetchPrivateJson } from "./api";
 import CoverageMap from "./CoverageMap";
 import { COMPONENT_ORDER, componentLabel } from "./constants";
-import { formatWatermark, shortHash } from "./format";
+import { shortHash } from "./format";
 import CandidatesPanel from "./panels/CandidatesPanel";
 import ChartsPanel from "./panels/ChartsPanel";
 import DiagnosisPanel from "./panels/DiagnosisPanel";
@@ -16,6 +16,7 @@ import type {
   CoverageData,
   Diagnosis,
   Environment,
+  ManifestRecord,
   Run,
   ViewMetric,
 } from "./types";
@@ -28,7 +29,8 @@ type DataKey =
   | "candidates"
   | "builds"
   | "coverage"
-  | "environment";
+  | "environment"
+  | "manifests";
 
 type ThemeMode = "auto" | "light" | "dark";
 
@@ -48,6 +50,7 @@ const INITIAL_LOADING: Record<DataKey, boolean> = {
   builds: true,
   coverage: true,
   environment: true,
+  manifests: true,
 };
 
 const NAV_ITEMS = [
@@ -87,8 +90,11 @@ export default function App() {
   const [builds, setBuilds] = useState<BuildArtifact[]>([]);
   const [coverage, setCoverage] = useState<CoverageData | null>(null);
   const [environment, setEnvironment] = useState<Environment | null>(null);
+  const [manifests, setManifests] = useState<ManifestRecord[]>([]);
   const [component, setComponent] = useState("attention");
+  const [chartDtype, setChartDtype] = useState<string | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [highlightLineageRunId, setHighlightLineageRunId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Partial<Record<DataKey, string | null>>>({});
   const [loading, setLoading] = useState<Record<DataKey, boolean>>(INITIAL_LOADING);
   const [chartsReload, setChartsReload] = useState(0);
@@ -217,6 +223,15 @@ export default function App() {
       },
     );
   };
+  const loadManifests = () => {
+    void fetchSection<{ manifests: ManifestRecord[] }>(
+      "manifests",
+      "/manifests",
+      (payload) => {
+        setManifests(Array.isArray(payload?.manifests) ? payload.manifests : []);
+      },
+    );
+  };
 
   useEffect(() => {
     loadRuns();
@@ -226,16 +241,24 @@ export default function App() {
     loadBuilds();
     loadCoverage();
     loadEnvironment();
+    loadManifests();
     // Data is loaded once globally; component switches only refetch /charts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    setChartDtype(null);
+  }, [component]);
+
+  useEffect(() => {
     let active = true;
     setLoading((previous) => ({ ...previous, charts: true }));
     setSectionError("charts", null);
+    const dtypeQuery = chartDtype
+      ? `&dtype=${encodeURIComponent(chartDtype)}`
+      : "";
     fetchPrivateJson<{ charts: ChartSpec<unknown>[] }>(
-      `/charts?component=${encodeURIComponent(component)}`,
+      `/charts?component=${encodeURIComponent(component)}${dtypeQuery}`,
     )
       .then((payload) => {
         if (!active) return;
@@ -255,19 +278,29 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [component, chartsReload]);
+  }, [component, chartsReload, chartDtype]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const update = () => {
-      let current = NAV_ITEMS[0].id;
+      const viewportHeight =
+        typeof window !== "undefined" ? window.innerHeight : 1000;
+      let current: string | null = null;
+      let bestVisible = -1;
       for (const item of NAV_ITEMS) {
         const node = document.getElementById(item.id);
         if (!node || typeof node.getBoundingClientRect !== "function") continue;
         const rect = node.getBoundingClientRect();
-        if (rect.top <= 160 && rect.bottom > 0) current = item.id;
+        const visible = Math.max(
+          0,
+          Math.min(rect.bottom, viewportHeight) - Math.max(rect.top, 0),
+        );
+        if (visible > bestVisible) {
+          bestVisible = visible;
+          current = item.id;
+        }
       }
-      setActiveSection(current);
+      setActiveSection(current ?? NAV_ITEMS[0].id);
     };
     update();
     window.addEventListener("scroll", update, { passive: true });
@@ -304,6 +337,38 @@ export default function App() {
         block: "start",
       });
     }
+  };
+
+  useEffect(() => {
+    if (!selectedRunId || typeof document === "undefined") return;
+    const timer = window.setTimeout(() => {
+      const entry = document.querySelector(
+        '[data-testid="diagnosis-entry"].selected',
+      );
+      if (entry && typeof entry.scrollIntoView === "function") {
+        entry.scrollIntoView({
+          behavior: reducedMotion() ? "auto" : "smooth",
+          block: "center",
+        });
+      }
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [selectedRunId]);
+
+  const focusRunLineage = (runId: string) => {
+    setHighlightLineageRunId(runId);
+    if (typeof document === "undefined") return;
+    window.setTimeout(() => {
+      const entry = document.querySelector(
+        `[data-testid="lineage-entry-${runId}"]`,
+      );
+      if (entry && typeof entry.scrollIntoView === "function") {
+        entry.scrollIntoView({
+          behavior: reducedMotion() ? "auto" : "smooth",
+          block: "center",
+        });
+      }
+    }, 80);
   };
 
   const components = useMemo(() => {
@@ -375,14 +440,86 @@ export default function App() {
     );
   }, [diagnoses, selectedRunId]);
 
+  const manifestById = useMemo(() => {
+    const mapping = new Map<string, ManifestRecord["manifest"]>();
+    for (const item of manifests) mapping.set(item.impl_id, item.manifest);
+    return mapping;
+  }, [manifests]);
+
+  const availableDtypes = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          timingRuns
+            .map((run) => run.dtype)
+            .filter((dtype): dtype is string => typeof dtype === "string" && dtype.length > 0),
+        ),
+      ).sort(),
+    [timingRuns],
+  );
+
+  const globalWatermark = useMemo(() => {
+    const sessions = new Set(
+      timingRuns.map((run) => run.started_at).filter((value): value is string => Boolean(value)),
+    );
+    const dates = new Set([...sessions].map((session) => session.slice(0, 10)));
+    const dtypes = Array.from(
+      new Set(timingRuns.map((run) => run.dtype).filter((value): value is string => Boolean(value))),
+    ).sort();
+    const impls = new Set(timingRuns.map((run) => run.impl_id));
+    const protocols = new Set(
+      charts[0]?.watermark.protocol_ids ?? [],
+    );
+    const hasPrivateLocal =
+      runs.some((run) => run.visibility === "private" || run.visibility === "closed") ||
+      candidates.some((item) => item.visibility === "private" || item.visibility === "closed") ||
+      builds.some((item) => item.visibility === "private" || item.visibility === "closed") ||
+      timingRuns.some((run) => run.visibility === "private" || run.visibility === "closed");
+    return {
+      gpu: environment?.gpu ?? charts[0]?.watermark.environment ?? "环境未记录",
+      driver: environment?.driver,
+      pytorch: environment?.pytorch,
+      triton: environment?.triton,
+      sm: environment?.sm,
+      protocolIds: protocols,
+      dtypes,
+      implCount: impls.size,
+      sessions: sessions.size,
+      dates: dates.size,
+      hasPrivateLocal,
+    };
+  }, [charts, candidates, environment, runs, timingRuns]);
+
+  const failedTimingRuns = useMemo(
+    () => timingRuns.filter((run) => run.status !== "succeeded"),
+    [timingRuns],
+  );
+  const failedDiagnosticRuns = useMemo(
+    () => runs.filter((run) => run.run_class !== "timing" && run.status !== "succeeded"),
+    [runs],
+  );
+  const failedRunIds = useMemo(
+    () =>
+      new Set(
+        [...failedTimingRuns, ...failedDiagnosticRuns].map((run) => run.run_id),
+      ),
+    [failedDiagnosticRuns, failedTimingRuns],
+  );
+  const diagnosedRunIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const diagnosis of diagnoses) {
+      ids.add(diagnosis.run_id);
+      if (diagnosis.parent_run_id) ids.add(diagnosis.parent_run_id);
+    }
+    return ids;
+  }, [diagnoses]);
+
+  const hasAnyPrivateData =
+    runs.some((run) => run.visibility === "private" || run.visibility === "closed") ||
+    candidates.some((item) => item.visibility === "private" || item.visibility === "closed") ||
+    builds.some((item) => item.visibility === "private" || item.visibility === "closed");
   const hasData =
     runs.length > 0 || charts.some((chart) => chart.source_record_hashes.length > 0);
-  const watermark = charts[0]?.watermark;
-  const failedRuns = runs.filter((run) => run.status !== "succeeded").length;
-  const failedChartPoints = charts.reduce(
-    (total, chart) => total + chart.failure_points.length,
-    0,
-  );
   const matchedRuleCount = diagnoses.reduce(
     (total, diagnosis) =>
       total +
@@ -411,7 +548,7 @@ export default function App() {
         fetchJson<{ runs: Run[] }>("/runs"),
         fetchJson<{ views: ViewMetric[] }>("/views"),
         fetchJson<{ charts: ChartSpec<unknown>[] }>(
-          `/charts?component=${encodeURIComponent(component)}`,
+          `/charts?component=${encodeURIComponent(component)}${chartDtype ? `&dtype=${encodeURIComponent(chartDtype)}` : ""}`,
         ),
         fetchJson<{ diagnoses: Diagnosis[] }>("/diagnosis"),
         fetchJson<{ candidates: Candidate[] }>("/candidates"),
@@ -433,6 +570,7 @@ export default function App() {
             : null,
         environment: envPayload,
         generatedAt: new Date().toISOString(),
+        filteredPrivateLocal: hasAnyPrivateData,
       });
       downloadHtml(html, `warp-gauge-${component}-public-report.html`);
       setReportStatus("公开报告已生成（private / closed 已过滤）");
@@ -504,12 +642,29 @@ export default function App() {
             </div>
           </div>
           <div className="hero-meta">
+            <p className="watermark" data-testid="app-environment">
+              <span className="meta-label">环境参数</span>
+              {[
+                globalWatermark.gpu,
+                globalWatermark.driver ? `驱动 ${globalWatermark.driver}` : null,
+                globalWatermark.sm ? `SM ${globalWatermark.sm}` : null,
+                globalWatermark.pytorch ? `PyTorch ${globalWatermark.pytorch}` : null,
+                globalWatermark.triton ? `Triton ${globalWatermark.triton}` : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
             <p className="watermark" data-testid="app-watermark">
-              {watermark
-                ? formatWatermark(watermark)
-                : environment?.gpu
-                  ? `${environment.gpu} · 本地私有模式`
-                  : "环境未记录 · 本地私有模式"}
+              <span className="meta-label">测量水印</span>
+              {[
+                `协议 ${globalWatermark.protocolIds.size ? Array.from(globalWatermark.protocolIds).map(shortHash).join(", ") : "未记录"}`,
+                `dtype ${globalWatermark.dtypes.length ? globalWatermark.dtypes.join(", ") : "未记录"}`,
+                `实现 ${globalWatermark.implCount}`,
+                `会话 ${globalWatermark.sessions} · 日期 ${globalWatermark.dates}`,
+                globalWatermark.hasPrivateLocal ? "本地私有模式" : "公开视图",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
             <span
               className="component-feedback"
@@ -534,33 +689,37 @@ export default function App() {
             <div className="stat-card">
               <span className="stat-label">当前组件运行</span>
               <strong>{timingRuns.length}</strong>
-              <span className="stat-hint">timing 记录（失败保留）</span>
+              <span className="stat-hint">当前组件 timing 记录（失败保留）</span>
             </div>
             <div className="stat-card">
               <span className="stat-label">失败保留</span>
-              <strong>{failedRuns + failedChartPoints}</strong>
-              <span className="stat-hint">运行 / 图表失败点</span>
+              <strong>{failedRunIds.size}</strong>
+              <span className="stat-hint">
+                timing 失败 {failedTimingRuns.length} · 诊断失败 {failedDiagnosticRuns.length}（唯一记录去重）
+              </span>
             </div>
             <div className="stat-card">
               <span className="stat-label">候选 / 构建</span>
               <strong>
                 {candidates.length} / {builds.length}
               </strong>
-              <span className="stat-hint">人工闸门驱动</span>
+              <span className="stat-hint">全局数量（不随组件过滤）· 人工闸门驱动</span>
             </div>
             <div className="stat-card">
               <span className="stat-label">诊断命中</span>
               <strong>{matchedRuleCount}</strong>
-              <span className="stat-hint">{diagnoses.length} 条诊断报告</span>
+              <span className="stat-hint">{diagnoses.length} 条诊断报告累计命中</span>
             </div>
           </div>
-          {watermark || environment ? (
-            <p className="env-line">
-              {environment?.gpu ?? "GPU 未记录"} · Python/Torch{" "}
-              {environment?.pytorch ?? "—"} · Triton {environment?.triton ?? "—"} · SM{" "}
-              {environment?.sm ?? "—"}
-            </p>
-          ) : null}
+          <details className="kpi-help" data-testid="kpi-explanation">
+            <summary>KPI 口径说明</summary>
+            <ul>
+              <li>当前组件运行：当前组件全部 timing 记录数（含失败记录，失败不删除）。</li>
+              <li>失败保留：当前组件 timing 失败记录 + 全部诊断失败记录，按唯一 run_id / record 去重（不再累加每张图的失败点，避免重复计数）。</li>
+              <li>候选 / 构建：全局候选卡数与构建尝试数（含失败尝试），不按当前组件过滤。</li>
+              <li>诊断命中：全部诊断报告中 status=matched 的规则命中次数（同一规则多报告累计，不等于唯一规则数）。</li>
+            </ul>
+          </details>
           {errors.environment ? (
             <p className="note error" role="alert" data-testid="environment-error">
               读取环境失败：{errors.environment}{" "}
@@ -629,6 +788,7 @@ export default function App() {
             loading={loading.coverage}
             error={errors.coverage ?? null}
             onRetry={loadCoverage}
+            manifests={manifestById}
           />
         </div>
 
@@ -640,6 +800,12 @@ export default function App() {
             error={errors.charts ?? null}
             onRetry={() => setChartsReload((value) => value + 1)}
             onSelectRun={focusRunDiagnosis}
+            manifests={manifestById}
+            availableDtypes={availableDtypes}
+            selectedDtype={chartDtype ?? availableDtypes[0] ?? null}
+            onSelectDtype={setChartDtype}
+            diagnosedRunIds={diagnosedRunIds}
+            highlightLineageRunId={highlightLineageRunId}
           />
         ) : null}
 
@@ -676,6 +842,9 @@ export default function App() {
           viewsError={errors.views ?? null}
           onRetryViews={loadViews}
           onFocusRunDiagnosis={focusRunDiagnosis}
+          onFocusRunLineage={focusRunLineage}
+          diagnoses={diagnoses}
+          manifests={manifestById}
         />
       </main>
     </>

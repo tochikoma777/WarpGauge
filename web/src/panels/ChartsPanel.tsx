@@ -1,6 +1,14 @@
 import { ChartRenderer } from "../charts";
 import { componentLabel } from "../constants";
-import type { ChartSpec } from "../types";
+import type { ChartSpec, DtypeScope, ImplementationManifest } from "../types";
+
+function dtypeScopeOf(charts: ChartSpec<unknown>[]): DtypeScope | null {
+  for (const chart of charts) {
+    const data = chart.data as { dtype_scope?: DtypeScope };
+    if (data.dtype_scope) return data.dtype_scope;
+  }
+  return null;
+}
 
 export default function ChartsPanel({
   component,
@@ -9,6 +17,12 @@ export default function ChartsPanel({
   error,
   onRetry,
   onSelectRun,
+  manifests,
+  availableDtypes,
+  selectedDtype,
+  onSelectDtype,
+  diagnosedRunIds,
+  highlightLineageRunId,
 }: {
   component: string;
   charts: ChartSpec<unknown>[];
@@ -16,7 +30,19 @@ export default function ChartsPanel({
   error: string | null;
   onRetry: () => void;
   onSelectRun: (runId: string) => void;
+  manifests?: Map<string, ImplementationManifest>;
+  availableDtypes?: string[];
+  selectedDtype?: string | null;
+  onSelectDtype?: (dtype: string | null) => void;
+  diagnosedRunIds?: ReadonlySet<string>;
+  highlightLineageRunId?: string | null;
 }) {
+  const scope = dtypeScopeOf(charts);
+  const dtypes =
+    scope?.available && scope.available.length > 0
+      ? scope.available
+      : availableDtypes ?? [];
+  const activeDtype = selectedDtype ?? scope?.selected ?? dtypes[0] ?? null;
   return (
     <section id="charts" className="panel charts-panel" aria-busy={loading}>
       <div className="section-head">
@@ -30,6 +56,30 @@ export default function ChartsPanel({
           {loading ? "加载中…" : `${charts.length} 张图`}
         </span>
       </div>
+      {dtypes.length > 0 ? (
+        <div className="dtype-toolbar" data-testid="dtype-toolbar">
+          <label className="component-picker">
+            <span className="picker-label">图表 dtype</span>
+            <select
+              data-testid="dtype-select"
+              value={activeDtype ?? ""}
+              onChange={(event) => onSelectDtype?.(event.target.value)}
+            >
+              {dtypes.map((dtype) => (
+                <option key={dtype} value={dtype}>
+                  {dtype}
+                </option>
+              ))}
+            </select>
+          </label>
+          {scope ? (
+            <span className="dtype-scope" data-testid="dtype-scope">
+              Pareto / 对比 / 稳定性当前展示 {scope.selected}：{scope.impl_count_selected} /{" "}
+              {scope.impl_count_total} 个实现（其他 dtype {Math.max(0, scope.impl_count_total - scope.impl_count_selected)} 个见热力图与血缘；全部可选 dtype：{scope.available.join(", ")}）
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {error ? (
         <div className="banner error" role="alert" data-testid="charts-error">
           读取图表失败：{error}{" "}
@@ -58,6 +108,9 @@ export default function ChartsPanel({
               key={chart.chart_id}
               chart={chart}
               onSelectRun={onSelectRun}
+              manifests={manifests}
+              diagnosedRunIds={diagnosedRunIds}
+              highlightLineageRunId={highlightLineageRunId}
             />
           ))}
         </div>

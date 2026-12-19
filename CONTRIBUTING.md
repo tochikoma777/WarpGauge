@@ -1,7 +1,7 @@
 # 贡献指南
 
 > **文件名**：CONTRIBUTING.md（固定，不带版本号）
-> **当前版本**：v0.19 · **对应 tag**：`v0.11.0` · **生成日期**：2026-12-18
+> **当前版本**：v0.20 · **对应 tag**：`v0.11.0` · **生成日期**：2026-12-19
 > **维护方**：Agent · **上游文档**：执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么参与、提交规范是什么
@@ -39,7 +39,7 @@ python3.11 -m venv .venv
 npm --prefix web test
 npm --prefix web run coverage
 npm --prefix web run build
-npm --prefix web run test:e2e
+WG_BROWSER_LIBS=/path/to/chromium-libs npm --prefix web run test:e2e
 
 # 单个测试文件
 .venv/bin/python -m pytest tests/test_docs.py -q
@@ -97,7 +97,7 @@ npm --prefix web run build
 - 不伪造外部源 commit / 源码快照 hash；外部源码只按固定 commit 获取，快照 hash 与 builder digest 可复核；不执行外部仓库构建脚本。
 - 门禁按 manifest 声明跳过不支持 dtype / shape 时必须记 `skipped + reason`，不得把 skipped 当通过，也不得为通过而放宽容差。
 - 构建成功不等于测量通过；仍须完整正确性门禁与真实 timing run。
-- 可视化改动必须有 DOM / 浏览器级断言，至少覆盖图表水印、失败点、空态与导出入口；阶段 12 已落地 Playwright 浏览器级 E2E（`npm --prefix web run test:e2e`）：覆盖真实证据页面、主题、桌面/移动首屏几何与响应式、构建日志查看/下载、公开报告（含真实 `/views` 测量摘要 + 内联 SVG 与公开空态）与独立可读 SVG 导出、规则引导单开手风琴与复测链接、图表点/单元格下钻、诊断命中规则引导，空态/错误态/失败态/部分失败态用 route fixture；16 张视觉回归基线在 `web/e2e/baselines/`，按 Canvas 像素容差比较（`WG_VISUAL_TOLERANCE` 默认 0.003），证据在 `tmp/stage12-evidence/browser/`，不覆盖历史证据。真实浏览器审视修复了导出 SVG 样式丢失、公开报告丢弃 `/views`、移动端首屏层级、图表标签裁切、热力对比度/失败标注与加载/错误静默降级。
+- 可视化改动必须有 DOM / 浏览器级断言，至少覆盖图表水印、失败点、空态与导出入口；Playwright 浏览器级 E2E（`npm --prefix web run test:e2e`）覆盖真实证据页面、主题、桌面/移动首屏几何与响应式、构建日志查看/下载、公开报告（含真实 `/views` 测量摘要 + 内联 SVG、公开空态与本地私有过滤提示）与独立可读 SVG 导出（公开数据流）、规则引导单开手风琴与复测链接、图表点/单元格下钻、诊断命中规则引导、全私有数据公开 SVG 导出阻止提示，空态/错误态/失败态/部分失败态用 route fixture；16 张视觉回归基线在 `web/e2e/baselines/`，按 Canvas 像素容差比较（`WG_VISUAL_TOLERANCE` 默认 0.003），新证据在 `tmp/stage14-evidence/browser/`，不覆盖历史证据。阶段 14 真实浏览器核对修复/增强：KPI 去重与解释、全局/图表水印拆分、dtype 显式切换与范围标注、`/manifests` 元数据详情、热力图按实现拆分与 shape 定义/色阶图例、Pareto 网格/同 adapter 多点、对比 CI 对齐/排序、稳定性坐标轴/选中/8 色图例/空指标说明、血缘摘要与可复制 hash、诊断摘要优先/原始折叠、候选主从筛选、运行记录详情、公开导出空图阻止与深色对比增强。
 - 前端公开导出（单图 SVG 与 HTML 报告）必须过滤 private / closed；报告从公开 API 生成，包含 run_id / record_hash / chart_id 与失败点，不把私有源码 / 二进制或私有实现写入公开报告。
 - 图表不得截断坐标轴、省略误差棒、只画中位数或隐藏失败点；公开导出必须过滤 private / closed。
 - 稳定性不足必须写 `insufficient`，不得用单会话 / 单日期或估算补齐排序、相关性或 CI。

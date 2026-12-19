@@ -189,6 +189,7 @@ const DEFAULT_PAYLOADS: Record<string, unknown> = {
     components: [],
   },
   "/environment": null,
+  "/manifests": { manifests: [] },
 };
 
 function stubFetch(payloads: Record<string, unknown>) {
@@ -331,7 +332,25 @@ describe("App", () => {
     const { container, root } = await renderApp();
     expect(container.textContent).toContain("WarpGauge · Attention");
     expect(
+      container.querySelector('[data-testid="app-environment"]')?.textContent,
+    ).toContain("环境参数");
+    expect(
+      container.querySelector('[data-testid="app-environment"]')?.textContent,
+    ).toContain("RTX 5090");
+    expect(
+      container.querySelector('[data-testid="app-watermark"]')?.textContent,
+    ).toContain("测量水印");
+    expect(
+      container.querySelector('[data-testid="app-watermark"]')?.textContent,
+    ).toContain("协议");
+    expect(
       container.querySelector('[data-testid="chart-watermark"]')?.textContent,
+    ).toContain("图表水印");
+    expect(
+      container.querySelector('[data-testid="chart-watermark"]')?.textContent,
+    ).toContain("protocol");
+    expect(
+      container.querySelector('[data-testid="chart-watermark-details"]')?.textContent,
     ).toContain("RTX 5090");
     expect(
       container.querySelector('[data-testid="failure-points"]')?.textContent,
@@ -376,6 +395,31 @@ describe("App", () => {
     expect(
       container.querySelector('[data-testid="run-diagnosis-run-1"]'),
     ).not.toBeNull();
+    expect(
+      container.querySelector('[data-testid="diagnosis-entry"].selected')?.getAttribute(
+        "data-parent-run-id",
+      ),
+    ).toBe("run-1");
+    expect(
+      container.querySelector('[data-testid="diagnosis-entry"].selected')?.getAttribute(
+        "aria-current",
+      ),
+    ).toBe("true");
+    const runDetailToggle = container.querySelector(
+      '[data-testid="run-detail-toggle-run-1"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      runDetailToggle.click();
+    });
+    const lineageLink = container.querySelector(
+      '[data-testid="run-lineage-run-1"]',
+    ) as HTMLAnchorElement;
+    await act(async () => {
+      lineageLink.click();
+    });
+    expect(
+      container.querySelector('[data-testid="lineage-entry-run-1"]')?.className,
+    ).toContain("highlighted");
     act(() => root.unmount());
   });
 
@@ -742,7 +786,7 @@ describe("App", () => {
     expect(
       container.querySelector('[data-testid="rule-guidance-launch_overhead"]')
         ?.textContent,
-    ).toContain("建议观察");
+    ).toContain("查看规则指引与下一步");
     expect(container.querySelector('[data-testid="export-report"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="theme-toggle"]')).not.toBeNull();
 
@@ -1138,6 +1182,249 @@ describe("App", () => {
     const { container, root } = await renderApp();
     expect(container.querySelector('[data-testid="app-empty"]')).not.toBeNull();
     expect(container.textContent).toContain("warp-gauge run");
+    act(() => root.unmount());
+  });
+
+  it("deduplicates failed KPI, shows accessible coverage manifest details and run details", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const timingRun = {
+      run_id: "run-ok",
+      record_hash: "d".repeat(64),
+      impl_id: "c".repeat(64),
+      adapter_version: "sdpa@1",
+      run_class: "timing",
+      status: "succeeded",
+      started_at: "2026-12-11T10:00:00.000Z",
+      dtype: "fp32",
+      shape_id: "mha_base",
+      component: "attention",
+      visibility: "public",
+      source_commit: "9".repeat(40),
+      build_artifact_id: "8".repeat(64),
+    };
+    stubFetch({
+      "/runs": {
+        runs: [
+          timingRun,
+          {
+            ...timingRun,
+            run_id: "run-failed",
+            record_hash: "f".repeat(64),
+            status: "failed",
+            error_summary: { stage: "measure", code: "oom", message: "out of memory" },
+          },
+          {
+            ...timingRun,
+            run_id: "diag-failed",
+            record_hash: "7".repeat(64),
+            run_class: "timeline",
+            status: "failed",
+            error_summary: { stage: "diagnose", code: "timeline_failed", message: "boom" },
+          },
+        ],
+      },
+      "/charts": { charts: [pareto, { ...pareto, chart_id: "2".repeat(64) }] },
+      "/diagnosis": { diagnoses: [{ ...diagnosis, parent_run_id: "run-ok" }] },
+      "/coverage": {
+        component_count: 1,
+        covered_count: 1,
+        impl_count: 1,
+        components: [
+          {
+            component: "attention",
+            covered: true,
+            impl_count: 1,
+            run_count: 1,
+            succeeded: 1,
+            failed: 0,
+            impls: [
+              {
+                impl_id: "c".repeat(64),
+                adapter_version: "sdpa@1",
+                visibility: "public",
+                succeeded: 1,
+                failed: 0,
+                status: "covered",
+                dtypes: ["fp32"],
+                shapes: ["mha_base"],
+              },
+            ],
+          },
+        ],
+      },
+      "/manifests": {
+        manifests: [
+          {
+            impl_id: "c".repeat(64),
+            manifest: {
+              name: "SDPA Math",
+              language: "python",
+              visibility: "public",
+              license: {
+                spdx_id: "MIT",
+                redistribution: "allowed",
+                result_publication: "allowed",
+              },
+              source_url: "https://example.invalid/sdpa",
+            },
+          },
+        ],
+      },
+      "/environment": null,
+    });
+    const { container, root } = await renderApp();
+    const failCard = Array.from(container.querySelectorAll(".stat-card")).find(
+      (card) => card.querySelector(".stat-label")?.textContent === "失败保留",
+    );
+    expect(failCard?.querySelector("strong")?.textContent).toBe("2");
+    expect(failCard?.textContent).toContain("timing 失败 1 · 诊断失败 1");
+    expect(container.querySelector('[data-testid="kpi-explanation"]')?.textContent).toContain(
+      "唯一 run_id",
+    );
+    expect(container.querySelector('[data-testid="diagnosis-summary"]')?.textContent).toContain(
+      "可用诊断 1 条",
+    );
+
+    const implChip = container.querySelector(
+      '[data-testid="impl-chip-c'.concat("c".repeat(63), '"]'),
+    ) as HTMLButtonElement;
+    await act(async () => {
+      implChip.click();
+    });
+    const detail = container.querySelector('[data-testid="impl-detail-panel"]');
+    expect(detail?.textContent).toContain("SDPA Math");
+    expect(detail?.textContent).toContain("MIT");
+    expect(detail?.textContent).toContain("c".repeat(64));
+    const copyImpl = container.querySelector('[data-testid="copy-impl-id"]') as HTMLButtonElement;
+    await act(async () => {
+      copyImpl.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(writeText).toHaveBeenCalledWith("c".repeat(64));
+
+    const toggle = container.querySelector(
+      '[data-testid="run-detail-toggle-run-ok"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      toggle.click();
+    });
+    const runDetail = container.querySelector('[data-testid="run-detail-run-ok"]');
+    expect(runDetail?.textContent).toContain("SDPA Math");
+    expect(runDetail?.textContent).toContain("9".repeat(40));
+    expect(container.querySelector('[data-testid="run-no-diagnosis-run-failed"]')?.textContent).toContain(
+      "暂无诊断记录",
+    );
+    const diagnosisButton = container.querySelector(
+      '[data-testid="run-diagnosis-run-ok"]',
+    ) as HTMLButtonElement;
+    expect(diagnosisButton.textContent).toContain("查看诊断");
+    await act(async () => {
+      diagnosisButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(container.querySelector('[data-testid="diagnosis-filter"]')?.textContent).toContain(
+      "run-ok",
+    );
+    act(() => root.unmount());
+  });
+
+  it("shows dtype scope toolbar and candidate gate/visibility filters", async () => {
+    const runs = [
+      {
+        run_id: "run-fp32",
+        record_hash: "d".repeat(64),
+        impl_id: "c".repeat(64),
+        adapter_version: "sdpa@1",
+        run_class: "timing",
+        status: "succeeded",
+        started_at: "2026-12-11T10:00:00.000Z",
+        dtype: "fp32",
+        shape_id: "mha_base",
+        component: "attention",
+        visibility: "public",
+      },
+      {
+        run_id: "run-bf16",
+        record_hash: "e".repeat(64),
+        impl_id: "b".repeat(64),
+        adapter_version: "triton@1",
+        run_class: "timing",
+        status: "succeeded",
+        started_at: "2026-12-12T10:00:00.000Z",
+        dtype: "bf16",
+        shape_id: "mha_base",
+        component: "attention",
+        visibility: "public",
+      },
+    ];
+    const candidateBase = {
+      source_url: "local://example",
+      source_type: "local",
+      fixed_commit: "2".repeat(40),
+      license: "Apache-2.0",
+      retrieved_at: "2026-12-16T00:00:00Z",
+      hardware: "RTX 5060",
+      dtype: "fp32",
+      claimed_metrics: [],
+      gate_reason: null,
+      gate_decided_at: "2026-12-16T00:00:00Z",
+      gate_decided_by: "负责人",
+      extensions: {},
+    };
+    stubFetch({
+      "/runs": { runs },
+      "/charts": {
+        charts: [
+          {
+            ...pareto,
+            data: {
+              ...pareto.data,
+              dtype_scope: {
+                selected: "fp32",
+                available: ["bf16", "fp32"],
+                primary: "fp32",
+                impl_count_selected: 1,
+                impl_count_total: 2,
+              },
+            },
+          },
+        ],
+      },
+      "/candidates": {
+        candidates: [
+          { ...candidateBase, candidate_id: "1".repeat(64), gate_status: "approved", visibility: "public" },
+          { ...candidateBase, candidate_id: "2".repeat(64), gate_status: "rejected", visibility: "private" },
+        ],
+      },
+      "/environment": null,
+    });
+    const { container, root } = await renderApp();
+    const dtypeSelect = container.querySelector(
+      '[data-testid="dtype-select"]',
+    ) as HTMLSelectElement;
+    expect(dtypeSelect).not.toBeNull();
+    expect(Array.from(dtypeSelect.options).map((option) => option.value)).toEqual([
+      "bf16",
+      "fp32",
+    ]);
+    expect(container.querySelector('[data-testid="dtype-scope"]')?.textContent).toContain(
+      "1 / 2 个实现",
+    );
+    expect(container.querySelectorAll('[data-testid="candidate-item-1'.concat("1".repeat(63), '"]')).length).toBe(1);
+    const gateFilter = container.querySelector(
+      '[data-testid="candidate-gate-filter"]',
+    ) as HTMLSelectElement;
+    await act(async () => {
+      gateFilter.value = "rejected";
+      gateFilter.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector('[data-testid="candidate-filter-count"]')?.textContent).toContain(
+      "显示 1 / 2",
+    );
+    expect(container.querySelector('[data-testid="candidate-gate-status"]')?.textContent).toContain(
+      "rejected",
+    );
     act(() => root.unmount());
   });
 });

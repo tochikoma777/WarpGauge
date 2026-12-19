@@ -69,7 +69,7 @@ afterEach(() => {
 });
 
 describe("charts", () => {
-  it("clamps long Pareto labels and provides a data table", async () => {
+  it("numbers Pareto points with a key list to avoid overlapping labels", async () => {
     const chart = baseChart<ParetoData>("pareto", "Pareto", {
       dtype: "fp32",
       failure_rates: {},
@@ -93,13 +93,101 @@ describe("charts", () => {
     const svg = container.querySelector("svg");
     expect(svg?.getAttribute("role")).toBe("group");
     expect(container.querySelector("svg[role='img']")).toBeNull();
-    const label = container.querySelector("svg .point-label") as SVGTextElement;
+    const indexText = container.querySelector("svg .point-index") as SVGTextElement;
     const point = container.querySelector("svg .point-good") as SVGCircleElement;
-    expect(Number(label.getAttribute("x"))).toBeLessThan(Number(point.getAttribute("cx")));
-    expect(label.getAttribute("text-anchor")).toBe("end");
+    expect(indexText.textContent).toBe("1");
+    expect(Number(indexText.getAttribute("x"))).toBe(Number(point.getAttribute("cx")));
+    const key = container.querySelector('[data-testid="pareto-key"]');
+    expect(key?.textContent).toContain("very-long-adapter-name-that-overflows@1");
     expect(container.querySelector('[data-testid="chart-table-pareto"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="chart-table-pareto"]')?.textContent).toContain(
       "very-long-adapter-name-that-overflows@1",
+    );
+    act(() => root.unmount());
+  });
+
+  it("zooms and pans the Pareto horizontal axis to separate dense points", async () => {
+    const chart = baseChart<ParetoData>("pareto", "Pareto", {
+      dtype: "fp32",
+      failure_rates: {},
+      points: [
+        {
+          impl_id: "a".repeat(64),
+          adapter_version: "fast@1",
+          visibility: "public",
+          median_ms: 0.05,
+          correctness: "passed",
+          status: "available",
+          reason: null,
+          sample_count: 500,
+          round_count: 5,
+          failure_rate: { total: 5, failed: 0, rate: 0 },
+          source_record_hashes: [],
+        },
+        {
+          impl_id: "b".repeat(64),
+          adapter_version: "near@1",
+          visibility: "public",
+          median_ms: 0.06,
+          correctness: "passed",
+          status: "available",
+          reason: null,
+          sample_count: 500,
+          round_count: 5,
+          failure_rate: { total: 5, failed: 0, rate: 0 },
+          source_record_hashes: [],
+        },
+        {
+          impl_id: "c".repeat(64),
+          adapter_version: "slow@1",
+          visibility: "public",
+          median_ms: 0.8,
+          correctness: "passed",
+          status: "available",
+          reason: null,
+          sample_count: 500,
+          round_count: 5,
+          failure_rate: { total: 5, failed: 0, rate: 0 },
+          source_record_hashes: [],
+        },
+      ],
+    });
+    const { container, root } = await renderChart(chart);
+    const rangeText = () =>
+      container.querySelector('[data-testid="pareto-range"]')?.textContent ?? "";
+    const initialRange = rangeText();
+    const zoomIn = container.querySelector('[data-testid="pareto-zoom-in"]') as HTMLButtonElement;
+    const zoomOut = container.querySelector('[data-testid="pareto-zoom-out"]') as HTMLButtonElement;
+    const reset = container.querySelector('[data-testid="pareto-zoom-reset"]') as HTMLButtonElement;
+    expect(zoomOut.disabled).toBe(true);
+    expect(reset.disabled).toBe(true);
+    await act(async () => {
+      zoomIn.click();
+    });
+    const zoomedRange = rangeText();
+    expect(zoomedRange).not.toBe(initialRange);
+    expect(zoomOut.disabled).toBe(false);
+    expect(reset.disabled).toBe(false);
+    const panRight = container.querySelector('[data-testid="pareto-pan-right"]') as HTMLButtonElement;
+    await act(async () => {
+      panRight.click();
+    });
+    expect(rangeText()).not.toBe(zoomedRange);
+    await act(async () => {
+      reset.click();
+    });
+    expect(rangeText()).toBe(initialRange);
+    expect(zoomOut.disabled).toBe(true);
+    // Selecting a point outside the current zoom range recenters the view on it.
+    const keySlow = container.querySelector('[data-testid="pareto-key-' + "c".repeat(64) + '"]') as HTMLButtonElement;
+    await act(async () => {
+      zoomIn.click();
+    });
+    await act(async () => {
+      keySlow.click();
+    });
+    expect(container.querySelector('[data-testid="pareto-selection"]')?.textContent).toContain(
+      "slow@1",
     );
     act(() => root.unmount());
   });
@@ -140,14 +228,22 @@ describe("charts", () => {
     const chart = baseChart<HeatmapData>("heatmap", "Heatmap", {
       shape_ids: ["mha_base"],
       dtypes: ["fp16", "bf16"],
+      impl_ids: ["c".repeat(64)],
+      shape_definitions: {
+        mha_base: { shape_id: "mha_base", B: 2, Hq: 8, Hkv: 8, Lq: 128, Lkv: 128, D: 64, causal: false },
+      },
       cells: [
         {
           shape_id: "mha_base",
           dtype: "fp16",
+          impl_id: "c".repeat(64),
+          adapter_version: "adapter@1",
           median_ms: 0.1,
           status: "failed",
           reason: "max_abs_diff exceeded",
-          impl_ids: ["c".repeat(64)],
+          failed_count: 1,
+          total_count: 1,
+          failure_rate: { total: 1, failed: 1, rate: 1 },
           sample_count: 500,
           source_record_hashes: [],
           visibility: "public",
@@ -155,10 +251,14 @@ describe("charts", () => {
         {
           shape_id: "mha_base",
           dtype: "bf16",
+          impl_id: "c".repeat(64),
+          adapter_version: "adapter@1",
           median_ms: 0.2,
           status: "passed",
           reason: null,
-          impl_ids: ["c".repeat(64)],
+          failed_count: 0,
+          total_count: 1,
+          failure_rate: { total: 1, failed: 0, rate: 0 },
           sample_count: 500,
           source_record_hashes: [],
           visibility: "public",
@@ -182,6 +282,111 @@ describe("charts", () => {
     expect(container.querySelector('[data-testid="chart-table-heatmap"]')?.textContent).toContain(
       "max_abs_diff exceeded",
     );
+    act(() => root.unmount());
+  });
+
+  it("splits heatmap by implementation, exposes shape definitions and legend", async () => {
+    const implA = "a".repeat(64);
+    const implB = "b".repeat(64);
+    const chart = baseChart<HeatmapData>("heatmap", "Heatmap", {
+      shape_ids: ["mha_base"],
+      dtypes: ["fp32"],
+      impl_ids: [implA, implB],
+      shape_definitions: {
+        mha_base: { shape_id: "mha_base", B: 2, Hq: 8, Hkv: 8, Lq: 128, Lkv: 128, D: 64, causal: false },
+      },
+      cells: [
+        {
+          shape_id: "mha_base",
+          dtype: "fp32",
+          impl_id: implA,
+          adapter_version: "slow@1",
+          median_ms: 0.5,
+          status: "available",
+          reason: null,
+          failed_count: 0,
+          total_count: 1,
+          failure_rate: { total: 1, failed: 0, rate: 0 },
+          sample_count: 500,
+          source_record_hashes: [],
+          visibility: "public",
+        },
+        {
+          shape_id: "mha_base",
+          dtype: "fp32",
+          impl_id: implB,
+          adapter_version: "fast@1",
+          median_ms: 0.1,
+          status: "available",
+          reason: null,
+          failed_count: 0,
+          total_count: 1,
+          failure_rate: { total: 1, failed: 0, rate: 0 },
+          sample_count: 500,
+          source_record_hashes: [],
+          visibility: "public",
+        },
+      ],
+    });
+    const { container, root } = await renderChart(chart);
+    expect(container.querySelector('[data-testid="heatmap-impl-select"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="heat-legend"]')?.textContent).toContain("failed");
+    expect(container.querySelector('[data-testid="shape-definitions"]')?.textContent).toContain("Hq=8");
+    expect(container.querySelector("svg")?.textContent).toContain("0.5000 ms");
+    const select = container.querySelector(
+      '[data-testid="heatmap-impl-select"]',
+    ) as HTMLSelectElement;
+    await act(async () => {
+      select.value = implB;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector("svg")?.textContent).toContain("0.1000 ms");
+    expect(container.querySelector("svg")?.textContent).not.toContain("0.5000 ms");
+    act(() => root.unmount());
+  });
+
+  it("aligns comparison error bars to the bar center and sorts by median", async () => {
+    const chart = baseChart<ComparisonData>("comparison", "Comparison", {
+      dtype: "fp32",
+      series: [
+        {
+          impl_id: "a".repeat(64),
+          adapter_version: "slow@1",
+          visibility: "public",
+          median_ms: 0.8,
+          dispersion: null,
+          confidence_interval: { lower: 0.7, upper: 0.9 },
+          round_count: 5,
+          sample_count: 500,
+          status: "available",
+          reason: null,
+          source_record_hashes: [],
+        },
+        {
+          impl_id: "b".repeat(64),
+          adapter_version: "fast@1",
+          visibility: "public",
+          median_ms: 0.2,
+          dispersion: null,
+          confidence_interval: { lower: 0.15, upper: 0.25 },
+          round_count: 5,
+          sample_count: 500,
+          status: "available",
+          reason: null,
+          source_record_hashes: [],
+        },
+      ],
+    });
+    const { container, root } = await renderChart(chart);
+    const rect = container.querySelector("svg .bar") as SVGRectElement;
+    const errorLine = container.querySelector("svg .error-bar line") as SVGLineElement;
+    const centerY = Number(rect.getAttribute("y")) + Number(rect.getAttribute("height")) / 2;
+    expect(Number(errorLine.getAttribute("y1"))).toBeCloseTo(centerY, 5);
+    expect(container.querySelector('[data-testid="comparison-legend"]')?.textContent).toContain(
+      "95% CI",
+    );
+    const firstLabel = container.querySelector("svg .point-label")?.textContent;
+    expect(firstLabel).toContain("fast@1");
     act(() => root.unmount());
   });
 
@@ -218,6 +423,10 @@ describe("charts", () => {
       (node) => node.textContent ?? "",
     );
     expect(svgTexts.some((text) => text.includes("…"))).toBe(true);
+    const group = container.querySelector(".lineage-group") as HTMLDetailsElement | null;
+    expect(group).not.toBeNull();
+    expect(group?.open).toBe(false);
+    expect(group?.querySelector("summary")?.textContent).toContain("long-adapter-name-for-lineage@1");
     act(() => root.unmount());
   });
 

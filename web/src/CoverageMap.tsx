@@ -1,6 +1,14 @@
+import { useState } from "react";
+
+import { copyText } from "./clipboard";
 import { componentLabel } from "./constants";
-import { shortHash } from "./format";
-import type { CoverageComponent, CoverageData } from "./types";
+import { manifestSummary, shortHash } from "./format";
+import type {
+  CoverageComponent,
+  CoverageData,
+  CoverageImpl,
+  ImplementationManifest,
+} from "./types";
 
 function statusLabel(item: CoverageComponent): string {
   if (item.covered) return "已覆盖";
@@ -19,6 +27,7 @@ export default function CoverageMap({
   loading,
   error,
   onRetry,
+  manifests,
 }: {
   coverage: CoverageData | null;
   selectedComponent: string;
@@ -26,8 +35,27 @@ export default function CoverageMap({
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  manifests?: Map<string, ImplementationManifest>;
 }) {
   const components = coverage?.components ?? [];
+  const [selectedImpl, setSelectedImpl] = useState<{
+    component: string;
+    impl: CoverageImpl;
+  } | null>(null);
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
+
+  const copy = async (text: string) => {
+    const ok = await copyText(text);
+    setCopyStatus(ok ? "已复制完整 impl_id" : "复制失败：剪贴板不可用");
+  };
+
+  const selectedManifest = selectedImpl
+    ? manifests?.get(selectedImpl.impl.impl_id)
+    : undefined;
+  const selectedSummary = selectedImpl
+    ? manifestSummary(selectedManifest, selectedImpl.impl.impl_id)
+    : null;
+
   return (
     <section
       className="panel coverage-panel compact-coverage"
@@ -38,7 +66,7 @@ export default function CoverageMap({
         <div>
           <h2>组件覆盖</h2>
           <p className="note">
-            覆盖状态来自可见 timing 记录：已覆盖 / 仅失败 / 未运行；点击任一组件切换图表与记录并定位到图表区。
+            覆盖状态来自可见 timing 记录：已覆盖 / 仅失败 / 未运行；点击任一组件切换图表与记录并定位到图表区。实现数 = 唯一 manifest 数（按 impl_id 去重）。
           </p>
         </div>
         {coverage ? (
@@ -89,8 +117,8 @@ export default function CoverageMap({
                   data-testid={`coverage-${item.component}`}
                   data-component={item.component}
                   aria-pressed={selected}
+                  aria-label={`查看 ${componentLabel(item.component)} 的图表与记录`}
                   onClick={() => onSelect(item.component)}
-                  title={`查看 ${componentLabel(item.component)} 的图表与记录`}
                 >
                   <span className={`chip-dot ${status}`} aria-hidden />
                   <strong>{componentLabel(item.component)}</strong>
@@ -125,24 +153,116 @@ export default function CoverageMap({
                       {item.impls.length === 0 ? (
                         <span className="sub">暂无 timing 记录</span>
                       ) : (
-                        item.impls.map((impl) => (
-                          <span
-                            key={impl.impl_id}
-                            className={`impl-chip ${impl.status} ${impl.visibility}`}
-                            data-visibility={impl.visibility}
-                            title={`${impl.adapter_version ?? shortHash(impl.impl_id)} · ${impl.visibility} · dtype ${impl.dtypes.join("/") || "—"} · shape ${impl.shapes.join("/") || "—"}`}
-                          >
-                            <span className="chip-dot" aria-hidden />
-                            <span>{impl.adapter_version ?? "unknown-adapter"}</span>
-                            <span className="chip-version">{shortHash(impl.impl_id)}</span>
-                          </span>
-                        ))
+                        item.impls.map((impl) => {
+                          const active =
+                            selectedImpl?.component === item.component &&
+                            selectedImpl?.impl.impl_id === impl.impl_id;
+                          const manifest = manifests?.get(impl.impl_id);
+                          const summary = manifestSummary(manifest, impl.impl_id);
+                          return (
+                            <button
+                              key={impl.impl_id}
+                              type="button"
+                              className={`impl-chip ${impl.status} ${impl.visibility}${active ? " selected" : ""}`}
+                              data-visibility={impl.visibility}
+                              data-testid={`impl-chip-${impl.impl_id}`}
+                              aria-expanded={active}
+                              aria-label={`${impl.adapter_version ?? shortHash(impl.impl_id)} 详情：${summary.name}`}
+                              onClick={() =>
+                                setSelectedImpl(
+                                  active
+                                    ? null
+                                    : { component: item.component, impl },
+                                )
+                              }
+                            >
+                              <span className="chip-dot" aria-hidden />
+                              <span>{impl.adapter_version ?? "unknown-adapter"}</span>
+                              <span className="chip-version">{shortHash(impl.impl_id)}</span>
+                              <span className="chip-version">{summary.name}</span>
+                            </button>
+                          );
+                        })
                       )}
                     </span>
                   </div>
                 );
               })}
             </div>
+            {selectedImpl && selectedSummary ? (
+              <div
+                className="impl-detail-panel"
+                data-testid="impl-detail-panel"
+                data-visibility={selectedImpl.impl.visibility}
+              >
+                <div className="impl-detail-head">
+                  <strong>
+                    {componentLabel(selectedImpl.component)} · {selectedSummary.name}
+                  </strong>
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => setSelectedImpl(null)}
+                  >
+                    关闭
+                  </button>
+                </div>
+                <dl className="build-meta">
+                  <div>
+                    <dt>adapter_version</dt>
+                    <dd>{selectedImpl.impl.adapter_version ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>manifest 名称 / 语言</dt>
+                    <dd>
+                      {selectedSummary.name} · {selectedSummary.language}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>来源</dt>
+                    <dd>{selectedSummary.source}</dd>
+                  </div>
+                  <div>
+                    <dt>许可证</dt>
+                    <dd>{selectedSummary.license}</dd>
+                  </div>
+                  <div>
+                    <dt>dtype / shape</dt>
+                    <dd>
+                      {selectedImpl.impl.dtypes.join("/") || "—"} ·{" "}
+                      {selectedImpl.impl.shapes.join("/") || "—"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>可见性 / 状态</dt>
+                    <dd>
+                      {selectedImpl.impl.visibility} · {selectedImpl.impl.status}（成功{" "}
+                      {selectedImpl.impl.succeeded} / 失败 {selectedImpl.impl.failed}）
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>完整 impl_id</dt>
+                    <dd className="mono">
+                      {selectedImpl.impl.impl_id}{" "}
+                      <button
+                        type="button"
+                        className="copy-button"
+                        data-testid="copy-impl-id"
+                        onClick={() => void copy(selectedImpl.impl.impl_id)}
+                      >
+                        复制
+                      </button>
+                    </dd>
+                  </div>
+                </dl>
+                <p className="note">
+                  同一 adapter_version 的不同 impl_id = manifest 内容不同（source_commit、build_artifact_id、dtype_support、visibility 等）；impl_id 是 manifest 的内容 hash。
+                </p>
+                <p className="copy-status" role="status" aria-live="polite">
+                  {copyStatus ?? ""}
+                </p>
+              </div>
+            ) : null}
           </details>
         </>
       )}

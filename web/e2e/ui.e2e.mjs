@@ -22,7 +22,7 @@ const dataDir = path.resolve(
 );
 const evidenceDir = path.resolve(
   process.env.WG_E2E_EVIDENCE ||
-    path.join(repoDir, "tmp/stage12-evidence/browser"),
+    path.join(repoDir, "tmp/stage14-evidence/browser"),
 );
 const publicDataDir = path.resolve(
   process.env.WG_E2E_PUBLIC_DATA ||
@@ -425,56 +425,23 @@ async function runMainFlow(browser) {
     );
   }
 
-  // SVG export + public-only filtering + embedded styles
-  const pageSvgStyle = await page.evaluate(() => {
-    const axis = document.querySelector("#charts .axis-line");
-    const tick = document.querySelector("#charts .tick");
-    const point =
-      document.querySelector("#charts .point-good") ||
-      document.querySelector("#charts .point-bad");
-    return {
-      axis: axis ? getComputedStyle(axis).stroke : null,
-      tick: tick ? getComputedStyle(tick).fill : null,
-      point: point ? getComputedStyle(point).fill : null,
-    };
-  });
+  // All-private local data must block empty SVG export instead of downloading axes-only graph
   const svgExport = page.getByTestId("export-svg").first();
   assert((await svgExport.count()) > 0, "expected at least one SVG export button");
-  const svgPromise = page.waitForEvent("download");
   await svgExport.click();
-  const svgDownload = await svgPromise;
+  const exportBlocked = page.getByTestId("export-blocked");
+  await exportBlocked.waitFor({ timeout: 5000 });
+  const blockedText = (await exportBlocked.textContent()) || "";
   assert(
-    (svgDownload.suggestedFilename() || "").endsWith(".svg"),
-    "SVG download filename is not .svg",
+    blockedText.includes("private / closed") && blockedText.includes("阻止"),
+    `unexpected export-blocked notice: ${blockedText}`,
   );
-  const svgFile = await saveDownload(svgDownload, "chart-public.svg");
-  const svgText = readFileSync(svgFile, "utf-8");
-  assert(svgText.includes("<svg"), "exported SVG is missing <svg>");
-  assert(svgText.includes("<style"), "exported SVG is missing embedded styles");
-  assert(svgText.includes(".axis-line"), "exported SVG styles missing axis rules");
-  assert(!svgText.includes("var(--"), "exported SVG still depends on CSS variables");
-  assert(!svgText.includes('data-visibility="private"'), "exported SVG leaked private elements");
-  assert(!svgText.includes('data-visibility="closed"'), "exported SVG leaked closed elements");
-  assert(!svgText.includes("local_cuda@1"), "exported SVG leaked private implementation label");
-  const svgStandalone = await context.newPage();
-  await svgStandalone.goto(`file://${svgFile}`);
-  const standaloneStyle = await svgStandalone.evaluate(() => {
-    const axis = document.querySelector(".axis-line");
-    const tick = document.querySelector(".tick");
-    return {
-      axis: axis ? getComputedStyle(axis).stroke : null,
-      tick: tick ? getComputedStyle(tick).fill : null,
-    };
-  });
-  assert(
-    standaloneStyle.axis && pageSvgStyle.axis && standaloneStyle.axis === pageSvgStyle.axis,
-    `standalone SVG axis style mismatch (${standaloneStyle.axis} vs ${pageSvgStyle.axis})`,
+  assert(await svgExport.isDisabled(), "export-svg button should be disabled after blocking empty export");
+  writeFileSync(
+    path.join(evidenceDir, prefixed("export-blocked.txt")),
+    blockedText,
+    "utf-8",
   );
-  assert(
-    standaloneStyle.tick && pageSvgStyle.tick && standaloneStyle.tick === pageSvgStyle.tick,
-    `standalone SVG tick style mismatch (${standaloneStyle.tick} vs ${pageSvgStyle.tick})`,
-  );
-  await svgStandalone.close();
 
   // Rule guidance -> retest chart links
   assert(
@@ -498,6 +465,11 @@ async function runMainFlow(browser) {
   );
   const diagnosisCount = await page.getByTestId("diagnosis-entry").count();
   if (diagnosisCount > 0) {
+    const firstDiagnosis = page.getByTestId("diagnosis-entry").first();
+    if ((await firstDiagnosis.locator("summary").count()) > 0) {
+      await firstDiagnosis.locator("summary").first().click();
+      await page.waitForTimeout(80);
+    }
     const hitGuidance = page.locator('[data-testid^="rule-guidance-"]').first();
     if ((await hitGuidance.count()) > 0) {
       assert(await hitGuidance.isVisible(), "matched rule guidance is not visible");
@@ -832,6 +804,17 @@ async function runDiagnosisFlow(browser) {
     (await page.locator('[data-testid^="rule-doc-"][open]').count()) === 0,
     "rule guide docs should be collapsed by default",
   );
+  const firstDiag = page.getByTestId("diagnosis-entry").first();
+  assert(
+    (await firstDiag.getAttribute("open")) === null,
+    "diagnosis entries should be collapsed by default",
+  );
+  await firstDiag.locator("summary").first().click();
+  await page.waitForTimeout(100);
+  assert(
+    (await firstDiag.getAttribute("open")) !== null,
+    "diagnosis entry did not open on summary click",
+  );
   const matchedGuidance = page.locator('[data-testid^="rule-guidance-"]').first();
   assert(await matchedGuidance.isVisible(), "matched rule guidance is not visible");
   const firstGuide = page.locator('[data-testid^="rule-doc-"]').first();
@@ -896,6 +879,10 @@ async function runPublicReportFlow(browser) {
   const reportFile = await saveDownload(reportDownload, "public-report-measured.html");
   const reportHtml = readFileSync(reportFile, "utf-8");
   assert(reportHtml.includes("当前组件测量摘要"), "measured report missing views summary");
+  assert(
+    reportHtml.includes("当前为本地私有数据"),
+    "measured report missing local-private filtered notice",
+  );
   assert(/[0-9]+\.[0-9]+ ms/.test(reportHtml), "measured report has no median latency value");
   assert(reportHtml.includes("<svg viewBox"), "measured report has no inline chart SVG");
   assert(reportHtml.includes(publicRuns[0].run_id), "measured report missing public run id");

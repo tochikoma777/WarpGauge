@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 
-import { serializeSvg } from "./export";
+import { countPublicDataNodes, serializeSvg } from "./export";
 
 function svgWith(visibility: string, label: string): SVGGElement {
   const group = document.createElementNS("http://www.w3.org/2000/svg", "g");
@@ -58,5 +58,19 @@ describe("serializeSvg", () => {
     const text = serializeSvg(svg as SVGSVGElement, { publicOnly: false });
     expect(text).toContain("private-impl");
     expect(text).toContain("<style");
+  });
+});
+
+describe("countPublicDataNodes", () => {
+  it("counts total and public-visible data nodes for empty export detection", () => {
+    const svg = baseSvg();
+    svg.appendChild(svgWith("public", "public-impl"));
+    svg.appendChild(svgWith("private", "private-impl"));
+    svg.appendChild(svgWith("closed", "closed-impl"));
+    expect(countPublicDataNodes(svg)).toEqual({ total: 3, public: 1 });
+
+    const allPrivate = baseSvg();
+    allPrivate.appendChild(svgWith("private", "private-impl"));
+    expect(countPublicDataNodes(allPrivate)).toEqual({ total: 1, public: 0 });
   });
 });

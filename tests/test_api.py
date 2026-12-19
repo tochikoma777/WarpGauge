@@ -556,3 +556,31 @@ def test_build_log_is_read_only_and_filters_visibility(tmp_path):
     assert missing.json()["reason"] == "build.log not recorded"
 
     assert client.get("/builds/" + "0" * 64 + "/log").status_code == 404
+
+
+def test_charts_dtype_query_and_run_lineage_summary(tmp_path):
+    client, public, _private = build_client(tmp_path)
+    charts = client.get(
+        "/charts", params={"include_private": "true", "dtype": "fp16"}
+    ).json()
+    pareto = charts["charts"][0]
+    assert pareto["data"]["dtype"] == "fp16"
+    assert pareto["data"]["dtype_scope"]["available"] == ["fp32"]
+    assert pareto["data"]["points"] == []
+    fetched = client.get(
+        f"/charts/{pareto['chart_id']}",
+        params={"include_private": "true", "dtype": "fp16"},
+    )
+    assert fetched.status_code == 200
+    assert fetched.json()["chart_id"] == pareto["chart_id"]
+
+    runs = client.get("/runs", params={"include_private": "true"}).json()
+    timing = next(run for run in runs["runs"] if run["run_class"] == "timing")
+    for key in (
+        "source_commit",
+        "build_artifact_id",
+        "env_fingerprint_id",
+        "code_version",
+    ):
+        assert key in timing
+    assert timing["impl_id"] == public["impl_id"]

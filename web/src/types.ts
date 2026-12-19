@@ -61,8 +61,17 @@ export type ParetoPoint = {
   source_record_hashes: string[];
 };
 
+export type DtypeScope = {
+  selected: string;
+  available: string[];
+  primary: string;
+  impl_count_selected: number;
+  impl_count_total: number;
+};
+
 export type ParetoData = {
   dtype: string;
+  dtype_scope?: DtypeScope;
   points: ParetoPoint[];
   failure_rates: Record<string, FailureRate>;
 };
@@ -81,24 +90,36 @@ export type ComparisonSeries = {
   source_record_hashes: string[];
 };
 
-export type ComparisonData = { dtype: string; series: ComparisonSeries[] };
+export type ComparisonData = {
+  dtype: string;
+  dtype_scope?: DtypeScope;
+  series: ComparisonSeries[];
+};
 
 export type HeatmapCell = {
   shape_id: string;
   dtype: string;
+  impl_id: string;
+  adapter_version: string | null;
   median_ms: number | null;
   status: string;
   reason: string | null;
-  impl_ids: string[];
   sample_count: number;
+  failed_count: number;
+  total_count: number;
+  failure_rate: FailureRate;
   source_record_hashes: string[];
   visibility?: Visibility;
 };
 
+export type ShapeDefinition = Record<string, unknown> & { shape_id?: string };
+
 export type HeatmapData = {
   shape_ids: string[];
   dtypes: string[];
+  impl_ids: string[];
   cells: HeatmapCell[];
+  shape_definitions?: Record<string, ShapeDefinition>;
 };
 
 export type LineageEntry = {
@@ -147,8 +168,10 @@ export type StabilityMetric = {
 
 export type StabilityData = {
   dtype: string;
+  dtype_scope?: DtypeScope;
   stability: StabilityMetric;
   visibility: Record<string, Visibility>;
+  adapter_versions?: Record<string, string | null>;
 };
 
 export type RooflineData = {
@@ -172,6 +195,10 @@ export type Run = {
   parent_run_id?: string | null;
   error_summary?: { stage: string; code: string; message: string } | null;
   visibility: string;
+  source_commit?: string | null;
+  build_artifact_id?: string | null;
+  env_fingerprint_id?: string | null;
+  code_version?: string | null;
 };
 
 export type ClaimedMetric = {
@@ -305,4 +332,34 @@ export type CoverageData = {
   covered_count: number;
   impl_count: number;
   components: CoverageComponent[];
+};
+
+export type ManifestLicense = {
+  spdx_id?: string | null;
+  redistribution?: string | null;
+  result_publication?: string | null;
+  text_ref?: string | null;
+};
+
+export type ImplementationManifest = {
+  schema_version?: string;
+  name?: string;
+  component?: string;
+  language?: string;
+  adapter_version?: string;
+  visibility?: Visibility;
+  license?: ManifestLicense | null;
+  source_url?: string | null;
+  source_commit?: string | null;
+  build_mode?: string | null;
+  build_artifact_id?: string | null;
+  dtype_support?: string[];
+  shape_constraints?: Record<string, unknown>;
+  extensions?: Record<string, unknown>;
+  [key: string]: unknown;
+};
+
+export type ManifestRecord = {
+  impl_id: string;
+  manifest: ImplementationManifest;
 };

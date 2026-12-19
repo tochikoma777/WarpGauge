@@ -8,6 +8,7 @@ from collections import Counter
 from typing import Any, Iterable
 
 from .canonical import content_id
+from .components import COMPONENTS
 from .errors import ContractError
 from .stability import compute_stability, validate_stability
 from .views import derive_latency_metric
@@ -60,6 +61,37 @@ def _primary_dtype(records: list[dict[str, Any]]) -> str:
     if not counts:
         return "unknown"
     return sorted(counts.items(), key=lambda item: (-item[1], item[0]))[0][0]
+
+
+def _dtype_scope(
+    timing_records: list[dict[str, Any]], selected_dtype: str
+) -> dict[str, Any]:
+    available = sorted({_dtype(record) for record in timing_records})
+    return {
+        "selected": selected_dtype,
+        "available": available,
+        "primary": _primary_dtype(timing_records),
+        "impl_count_selected": len(
+            {
+                record["impl_id"]
+                for record in timing_records
+                if _dtype(record) == selected_dtype
+            }
+        ),
+        "impl_count_total": len({record["impl_id"] for record in timing_records}),
+    }
+
+
+def _shape_definitions(component: str, shape_ids: list[str]) -> dict[str, dict[str, Any]]:
+    spec = COMPONENTS.get(component)
+    if spec is None:
+        return {}
+    wanted = set(shape_ids)
+    return {
+        shape["shape_id"]: dict(shape)
+        for shape in spec.shapes
+        if shape.get("shape_id") in wanted
+    }
 
 
 def _failure_points(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -191,8 +223,10 @@ def _pareto_chart(
     environment: dict[str, Any] | None,
     include_private: bool,
     component: str,
+    dtype: str | None = None,
 ) -> dict[str, Any]:
-    dtype = _primary_dtype(records)
+    dtype = dtype or _primary_dtype(records)
+    scope = _dtype_scope(records, dtype)
     subset = [record for record in records if _dtype(record) == dtype]
     rates = _failure_rates(subset)
     points = []
@@ -234,7 +268,12 @@ def _pareto_chart(
         chart_type="pareto",
         component=component,
         title=f"速度 × 正确性 Pareto（{dtype}）",
-        data={"dtype": dtype, "points": points, "failure_rates": rates},
+        data={
+            "dtype": dtype,
+            "dtype_scope": scope,
+            "points": points,
+            "failure_rates": rates,
+        },
         records=subset,
         environment=environment,
         include_private=include_private,
@@ -249,8 +288,10 @@ def _comparison_chart(
     environment: dict[str, Any] | None,
     include_private: bool,
     component: str,
+    dtype: str | None = None,
 ) -> dict[str, Any]:
-    dtype = _primary_dtype(records)
+    dtype = dtype or _primary_dtype(records)
+    scope = _dtype_scope(records, dtype)
     subset = [record for record in records if _dtype(record) == dtype]
     series = []
     for impl_id in sorted({record["impl_id"] for record in subset}):
@@ -289,7 +330,7 @@ def _comparison_chart(
         chart_type="comparison",
         component=component,
         title=f"逐实现指标对比（{dtype}）",
-        data={"dtype": dtype, "series": series},
+        data={"dtype": dtype, "dtype_scope": scope, "series": series},
         records=subset,
         environment=environment,
         include_private=include_private,
@@ -310,49 +351,73 @@ def _heatmap_chart(
     cells = []
     for shape_id in shape_ids:
         for dtype in dtypes:
-            selected = [
+            selected_cells = [
                 record
                 for record in records
                 if _shape(record) == shape_id and _dtype(record) == dtype
             ]
-            succeeded = [record for record in selected if record.get("status") == "succeeded"]
-            failed = [record for record in selected if record.get("status") != "succeeded"]
-            samples = [
-                float(sample["elapsed_ms"])
-                for record in succeeded
-                for sample in record.get("samples", [])
-            ]
-            median = statistics.median(samples) if samples else None
-            if median is not None:
-                status = "available"
-                reason = None
-            elif failed:
-                status = "failed"
-                reason = "; ".join(
-                    str(record.get("error_summary") or "run failed") for record in failed
+            for impl_id in sorted({record["impl_id"] for record in selected_cells}):
+                selected = [
+                    record
+                    for record in selected_cells
+                    if record["impl_id"] == impl_id
+                ]
+                succeeded = [
+                    record for record in selected if record.get("status") == "succeeded"
+                ]
+                failed = [
+                    record for record in selected if record.get("status") != "succeeded"
+                ]
+                samples = [
+                    float(sample["elapsed_ms"])
+                    for record in succeeded
+                    for sample in record.get("samples", [])
+                ]
+                median = statistics.median(samples) if samples else None
+                if median is not None:
+                    status = "available"
+                    reason = None
+                elif failed:
+                    status = "failed"
+                    reason = "; ".join(
+                        str(record.get("error_summary") or "run failed")
+                        for record in failed
+                    )
+                else:
+                    status = "not_available"
+                    reason = "no timing samples"
+                first = succeeded[0] if succeeded else (selected[0] if selected else {})
+                total = len(selected)
+                cells.append(
+                    {
+                        "shape_id": shape_id,
+                        "dtype": dtype,
+                        "impl_id": impl_id,
+                        "adapter_version": first.get("adapter_version"),
+                        "median_ms": median,
+                        "status": status,
+                        "reason": reason,
+                        "sample_count": len(samples),
+                        "failed_count": len(failed),
+                        "total_count": total,
+                        "failure_rate": {
+                            "total": total,
+                            "failed": len(failed),
+                            "rate": len(failed) / total if total else 0.0,
+                        },
+                        "visibility": (
+                            "private"
+                            if any(
+                                _visibility(record) in {"private", "closed"}
+                                for record in selected
+                            )
+                            else "public"
+                        ),
+                        "source_record_hashes": sorted(
+                            {record["record_hash"] for record in selected}
+                        ),
+                    }
                 )
-            else:
-                status = "not_available"
-                reason = "no timing samples"
-            cells.append(
-                {
-                    "shape_id": shape_id,
-                    "dtype": dtype,
-                    "median_ms": median,
-                    "status": status,
-                    "reason": reason,
-                    "impl_ids": sorted({record["impl_id"] for record in selected}),
-                    "sample_count": len(samples),
-                    "visibility": (
-                        "private"
-                        if any(_visibility(record) in {"private", "closed"} for record in selected)
-                        else "public"
-                    ),
-                    "source_record_hashes": sorted(
-                        {record["record_hash"] for record in selected}
-                    ),
-                }
-            )
     source_hashes = [record["record_hash"] for record in records]
     available = [cell for cell in cells if cell["median_ms"] is not None]
     if available:
@@ -365,7 +430,13 @@ def _heatmap_chart(
         chart_type="heatmap",
         component=component,
         title="shape × dtype 热力",
-        data={"shape_ids": shape_ids, "dtypes": dtypes, "cells": cells},
+        data={
+            "shape_ids": shape_ids,
+            "dtypes": dtypes,
+            "impl_ids": sorted({cell["impl_id"] for cell in cells}),
+            "cells": cells,
+            "shape_definitions": _shape_definitions(component, shape_ids),
+        },
         records=records,
         environment=environment,
         include_private=include_private,
@@ -431,19 +502,33 @@ def _stability_chart(
     environment: dict[str, Any] | None,
     include_private: bool,
     component: str,
+    dtype: str | None = None,
 ) -> dict[str, Any]:
-    dtype = _primary_dtype(records)
-    stability = compute_stability(records, component=component, dtype=dtype)
+    dtype = dtype or _primary_dtype(records)
+    scope = _dtype_scope(records, dtype)
+    subset = [record for record in records if _dtype(record) == dtype]
+    stability = compute_stability(subset, component=component, dtype=dtype)
     validate_stability(stability)
     visibility = {
         impl_id: (
             "private"
             if any(
                 _visibility(record) in {"private", "closed"}
-                for record in records
+                for record in subset
                 if record["impl_id"] == impl_id
             )
             else "public"
+        )
+        for impl_id in stability["impls"]
+    }
+    adapter_versions = {
+        impl_id: next(
+            (
+                record.get("adapter_version")
+                for record in subset
+                if record["impl_id"] == impl_id
+            ),
+            None,
         )
         for impl_id in stability["impls"]
     }
@@ -456,8 +541,14 @@ def _stability_chart(
     return _chart(
         chart_type="stability",
         component=component,
-        title=f"趋势稳定性与离散度（{dtype}）",
-        data={"dtype": dtype, "stability": stability, "visibility": visibility},
+        title=f"趋势稳定性（{dtype}）",
+        data={
+            "dtype": dtype,
+            "dtype_scope": scope,
+            "stability": stability,
+            "visibility": visibility,
+            "adapter_versions": adapter_versions,
+        },
         records=records,
         environment=environment,
         include_private=include_private,
@@ -506,6 +597,7 @@ def build_charts(
     *,
     include_private: bool = False,
     component: str = "attention",
+    dtype: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build deterministic ChartSpec payloads from the visible records."""
     visible = [
@@ -515,10 +607,10 @@ def build_charts(
     ]
     timing = _timing(visible)
     charts = [
-        _pareto_chart(timing, environment, include_private, component),
-        _comparison_chart(timing, environment, include_private, component),
+        _pareto_chart(timing, environment, include_private, component, dtype),
+        _comparison_chart(timing, environment, include_private, component, dtype),
         _heatmap_chart(timing, environment, include_private, component),
-        _stability_chart(timing, environment, include_private, component),
+        _stability_chart(timing, environment, include_private, component, dtype),
         _lineage_chart(timing, environment, include_private, component),
         _roofline_chart(timing, environment, include_private, component),
     ]

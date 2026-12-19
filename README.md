@@ -10,8 +10,8 @@
   <img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="license"/>
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="python"/>
   <img src="https://img.shields.io/badge/node-20%20LTS-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" alt="node"/>
-  <img src="https://img.shields.io/badge/tests-pytest%20190%20%C2%B7%20vitest%2040-brightgreen?style=flat-square" alt="tests"/>
-  <img src="https://img.shields.io/badge/coverage-pytest%2072%25%20%C2%B7%20vitest%2089.62%25-yellowgreen?style=flat-square" alt="coverage"/>
+  <img src="https://img.shields.io/badge/tests-pytest%20194%20%C2%B7%20vitest%2046-brightgreen?style=flat-square" alt="tests"/>
+  <img src="https://img.shields.io/badge/coverage-pytest%2072%25%20%C2%B7%20vitest%2089.99%25-yellowgreen?style=flat-square" alt="coverage"/>
   <img src="https://img.shields.io/github/actions/workflow/status/tochikoma777/WarpGauge/pr-smoke.yml?style=flat-square&label=CI" alt="CI"/>
 </p>
 
@@ -38,7 +38,7 @@ WarpGauge 把「正确性门禁 → 固定协议计时 → 不可变记录 → �
 - **完整测量血缘**：append-only `RunRecord` + 内容寻址产物 + 环境指纹；图上的点可下钻到原始测量。
 - **测试与分析分离**：计时、时间线、深度剖析三类记录分列；`cuda_events` / `nsys` / `ncu` 自动解析，剖析数字只进诊断区。
 - **人工闸门与私有隔离**：候选需人工 `approved` 才能构建；私有实现默认 `private`，不进公开导出与报告。
-- **美且可信的可视化**：图表自带问句、测量条件水印与失败点；支持深浅色、响应式、交互下钻、SVG 与公开 HTML 报告导出。
+- **美且可信的可视化**：图表自带问句、测量条件水印与失败点；显式 dtype 切换、热力图按实现拆分与 shape 定义、可访问实现元数据详情、交互下钻、SVG 空图导出阻止与公开 HTML 报告导出。
 - **多实现接入**：PyTorch / Triton / cuBLAS / CUTLASS CuTe DSL / 本地 CUDA C++ 源码与预编译 `.so`。
 
 ## 界面预览
@@ -147,7 +147,7 @@ CI=1 python3 tests/check_docs.py       # 文档校验（零依赖）
 .venv/bin/python -m pytest tests/ -q   # Python 测试
 npm --prefix web test                  # 前端测试
 npm --prefix web run build             # 前端类型检查与构建
-npm --prefix web run test:e2e          # Playwright 浏览器级 E2E（需先准备 Chromium）
+npm --prefix web run test:e2e          # Playwright 浏览器级 E2E（需先准备 Chromium；缺系统库可用 WG_BROWSER_LIBS）
 ```
 
 更多开发约定见 [`CONTRIBUTING.md`](CONTRIBUTING.md) 与 [`CODEBUDDY.md`](CODEBUDDY.md)。
@@ -263,7 +263,7 @@ fp16 在 `mha_base / large_magnitude` 门禁失败（`max_abs_diff=0.0078125`）
 Python 3.11；前端使用 Node.js 20 LTS（当前实测环境也为 Node 18.19.1）；RTX 5060 / sm_120 使用 PyTorch cu128 wheel；本地 CUDA 源码构建需要隔离 CUDA ≥ 12.8（`WARP_GAUGE_CUDA_HOME`），系统 `nvcc 12.4` 不支持 sm_120。
 
 **数据存在哪里？如何更新视觉回归基线？**
-运行数据默认写入 `--data` 指定目录（如 `tmp/runs`），`tmp/` 被 git 忽略；截图基线在 `web/e2e/baselines/`。人工核对截图后，可用 `WG_UPDATE_BASELINES=1 npm --prefix web run test:e2e` 更新基线；`WG_E2E_DATA` / `WG_E2E_PUBLIC_DATA` / `WG_E2E_DIAG_DATA` 可指定主流程 / 公开报告流 / 诊断流的真实数据目录，视觉回归按像素容差比较（可用 `WG_VISUAL_TOLERANCE` 覆盖，默认 0.003）。
+运行数据默认写入 `--data` 指定目录（如 `tmp/runs`），`tmp/` 被 git 忽略；截图基线在 `web/e2e/baselines/`。人工核对截图后，可用 `WG_UPDATE_BASELINES=1 npm --prefix web run test:e2e` 更新基线；`WG_E2E_DATA` / `WG_E2E_PUBLIC_DATA` / `WG_E2E_DIAG_DATA` 可指定主流程 / 公开报告流 / 诊断流的真实数据目录，`WG_E2E_EVIDENCE` 指定新证据目录（不覆盖历史证据），`WG_BROWSER_LIBS` 可注入 Chromium 运行库目录；视觉回归按像素容差比较（可用 `WG_VISUAL_TOLERANCE` 覆盖，默认 0.003）。全为 private/closed 的图表点击公开导出会阻止并提示，不导出只剩坐标轴的空图。
 
 </details>
 

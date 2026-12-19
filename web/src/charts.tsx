@@ -6,16 +6,19 @@ import {
   estimateTextWidth,
   formatSessionLabel,
   heatmapCellVisual,
-  layoutPointLabels,
   truncateTextToWidth,
 } from "./chartUtils";
 import { CHART_TYPE_LABELS } from "./constants";
-import { downloadSvg } from "./export";
+import { copyText } from "./clipboard";
+import { countPublicDataNodes, downloadSvg } from "./export";
 import {
+  formatChartConditions,
   formatCi,
   formatMs,
   formatRatio,
   formatWatermark,
+  manifestSummary,
+  shapeDefinitionText,
   shortHash,
 } from "./format";
 import type {
@@ -23,6 +26,7 @@ import type {
   ComparisonData,
   FailurePoint,
   HeatmapData,
+  ImplementationManifest,
   LineageData,
   ParetoData,
   ParetoPoint,
@@ -238,6 +242,10 @@ function ChartCard({
   dataTable,
   onSelectRun,
 }: ChartCardProps) {
+  const [exportBlocked, setExportBlocked] = useState<string | null>(null);
+  useEffect(() => {
+    setExportBlocked(null);
+  }, [chart.chart_id, chart.data, chart.status]);
   return (
     <article
       id={`chart-${chart.chart_type}`}
@@ -253,9 +261,14 @@ function ChartCard({
         </div>
         <span className={`badge ${chart.status}`}>{chart.status}</span>
       </header>
-      <p className="watermark" data-testid="chart-watermark">
-        {formatWatermark(chart.watermark)}
+      <p className="watermark chart-conditions" data-testid="chart-watermark">
+        <span className="meta-label">图表水印</span>
+        {formatChartConditions(chart.watermark)}
       </p>
+      <details className="watermark-details" data-testid="chart-watermark-details">
+        <summary>完整水印（环境 / env_id / 协议 / 条件）</summary>
+        <p className="sub">{formatWatermark(chart.watermark)}</p>
+      </details>
       {chart.status !== "available" ? (
         <p className="chart-state" data-testid="chart-state">
           {chart.status}: {chart.reason}
@@ -273,32 +286,62 @@ function ChartCard({
         <button
           type="button"
           data-testid="export-svg"
+          disabled={Boolean(exportBlocked)}
           onClick={() => {
-            if (svgRef.current) {
-              downloadSvg(svgRef.current, `${exportName}.svg`, {
-                publicOnly: true,
-              });
+            const svg = svgRef.current;
+            if (!svg) return;
+            const counts = countPublicDataNodes(svg);
+            if (counts.total > 0 && counts.public === 0) {
+              setExportBlocked(
+                "当前图表数据全部为 private / closed（公开可见节点为 0），已阻止导出只剩坐标轴的空图；请使用本地视图查看或先产生公开数据。",
+              );
+              return;
             }
+            downloadSvg(svg, `${exportName}.svg`, { publicOnly: true });
           }}
         >
           导出 SVG（公开）
         </button>
-        <span className="note">导出会过滤 private / closed 实现，并内嵌样式</span>
+        <span className="note">导出会过滤 private / closed 实现并内嵌样式；全部被过滤时阻止导出空图</span>
+        {exportBlocked ? (
+          <p className="note bad" role="alert" data-testid="export-blocked">
+            {exportBlocked}
+          </p>
+        ) : null}
       </footer>
     </article>
   );
 }
 
+function manifestItems(
+  manifests: Map<string, ImplementationManifest> | undefined,
+  implId: string,
+): Array<[string, string]> {
+  const summary = manifestSummary(manifests?.get(implId), implId);
+  return [
+    ["manifest 名称", summary.name],
+    ["语言 / 许可证", `${summary.language} · ${summary.license}`],
+    ["来源", summary.source],
+  ];
+}
+
 export function ParetoChart({
   chart,
   onSelectRun,
+  manifests,
 }: {
   chart: ChartSpec<ParetoData>;
   onSelectRun?: (runId: string) => void;
+  manifests?: Map<string, ImplementationManifest>;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const { wrapRef, width } = useChartWidth();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [viewRange, setViewRange] = useState({ start: 0, end: 1 });
+  useEffect(() => {
+    setViewRange({ start: 0, end: 1 });
+    setSelectedId(null);
+  }, [chart.chart_id]);
   const points = chart.data.points.filter(
     (point): point is ParetoPoint & { median_ms: number } =>
       point.median_ms !== null,
@@ -312,18 +355,85 @@ export function ParetoChart({
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const max = Math.max(1e-9, ...points.map((point) => point.median_ms)) * 1.15;
-  const x = (value: number) => left + (value / max) * plotWidth;
+  const rangeStart = viewRange.start * max;
+  const rangeEnd = viewRange.end * max;
+  const rangeSpan = Math.max(1e-12, rangeEnd - rangeStart);
+  const x = (value: number) =>
+    left + ((value - rangeStart) / rangeSpan) * plotWidth;
   const y = (value: number) => top + (1 - value) * plotHeight;
-  const pointLabels = layoutPointLabels(
-    points.map((point) => ({
-      id: point.impl_id,
-      x: x(point.median_ms),
-      y: y(point.correctness === "passed" ? 1 : 0),
-      text: point.adapter_version ?? shortHash(point.impl_id),
-    })),
-    { left, right: width - right, top, bottom: top + plotHeight },
+  const clampRange = (start: number, span: number) => {
+    const boundedSpan = Math.min(1, Math.max(0.04, span));
+    const boundedStart = Math.min(1 - boundedSpan, Math.max(0, start));
+    return { start: boundedStart, end: boundedStart + boundedSpan };
+  };
+  const selectPoint = (point: ParetoPoint & { median_ms: number }) => {
+    setSelectedId(point.impl_id);
+    if (point.median_ms < rangeStart || point.median_ms > rangeEnd) {
+      const span = viewRange.end - viewRange.start;
+      const center = point.median_ms / max;
+      setViewRange(clampRange(center - span / 2, span));
+    }
+  };
+  const zoomBy = (factor: number) => {
+    setViewRange((previous) => {
+      const span = previous.end - previous.start;
+      const nextSpan = span * factor;
+      const focus = selected
+        ? selected.median_ms / max
+        : (previous.start + previous.end) / 2;
+      const clampedFocus = Math.min(previous.end, Math.max(previous.start, focus));
+      return clampRange(clampedFocus - nextSpan / 2, nextSpan);
+    });
+  };
+  const panBy = (direction: 1 | -1) => {
+    setViewRange((previous) => {
+      const span = previous.end - previous.start;
+      return clampRange(previous.start + direction * span * 0.25, span);
+    });
+  };
+  const tickValues = Array.from(
+    { length: (width < 420 ? 3 : 4) + 1 },
+    (_, index) => rangeStart + (rangeSpan * index) / (width < 420 ? 3 : 4),
   );
-  const labelById = new Map(pointLabels.map((label) => [label.id, label]));
+  const tickDecimals = rangeSpan < 0.2 ? 3 : 2;
+  const adapterCounts = new Map<string, number>();
+  for (const point of points) {
+    const key = point.adapter_version ?? shortHash(point.impl_id);
+    adapterCounts.set(key, (adapterCounts.get(key) ?? 0) + 1);
+  }
+  const pointLabelText = (point: ParetoPoint) => {
+    const base = point.adapter_version ?? shortHash(point.impl_id);
+    return (adapterCounts.get(base) ?? 0) > 1
+      ? `${base} · ${shortHash(point.impl_id).slice(0, 6)}`
+      : base;
+  };
+  const pointPositions = new Map<
+    string,
+    { cx: number; cy: number; baseY: number }
+  >();
+  for (const correctness of ["passed", "failed"]) {
+    const group = points
+      .filter((point) => point.correctness === correctness)
+      .sort((left, right) => left.median_ms - right.median_ms);
+    const baseY = y(correctness === "passed" ? 1 : 0);
+    const direction = correctness === "passed" ? 1 : -1;
+    const lanes: number[][] = [];
+    for (const point of group) {
+      const cx = x(point.median_ms);
+      let lane = 0;
+      while (
+        (lanes[lane] ?? []).some((otherX) => Math.abs(otherX - cx) < 26)
+      ) {
+        lane += 1;
+      }
+      lanes[lane] = [...(lanes[lane] ?? []), cx];
+      pointPositions.set(point.impl_id, {
+        cx,
+        cy: baseY + direction * lane * 17,
+        baseY,
+      });
+    }
+  }
 
   return (
     <ChartCard
@@ -352,6 +462,57 @@ export function ParetoChart({
         <span><i className="legend-dot point-bad" />未通过</span>
         <span>点击圆点查看记录与失败率</span>
       </p>
+      <div className="pareto-zoom" data-testid="pareto-zoom" role="group" aria-label="Pareto 横轴缩放">
+        <button
+          type="button"
+          className="zoom-button"
+          data-testid="pareto-zoom-in"
+          disabled={viewRange.end - viewRange.start <= 0.0401}
+          onClick={() => zoomBy(0.5)}
+        >
+          放大 +
+        </button>
+        <button
+          type="button"
+          className="zoom-button"
+          data-testid="pareto-zoom-out"
+          disabled={viewRange.end - viewRange.start >= 0.9999}
+          onClick={() => zoomBy(2)}
+        >
+          缩小 −
+        </button>
+        <button
+          type="button"
+          className="zoom-button"
+          data-testid="pareto-pan-left"
+          disabled={viewRange.start <= 0.0001}
+          onClick={() => panBy(-1)}
+        >
+          ← 低延迟
+        </button>
+        <button
+          type="button"
+          className="zoom-button"
+          data-testid="pareto-pan-right"
+          disabled={viewRange.end >= 0.9999}
+          onClick={() => panBy(1)}
+        >
+          高延迟 →
+        </button>
+        <button
+          type="button"
+          className="zoom-button"
+          data-testid="pareto-zoom-reset"
+          disabled={viewRange.start <= 0.0001 && viewRange.end >= 0.9999}
+          onClick={() => setViewRange({ start: 0, end: 1 })}
+        >
+          重置
+        </button>
+        <span className="sub" data-testid="pareto-range">
+          横轴范围 {formatMs(rangeStart)} – {formatMs(rangeEnd)}
+          {selected ? "（以选中点为中心）" : ""}
+        </span>
+      </div>
       <div className="chart-svg-wrap" ref={wrapRef}>
         <svg
           ref={svgRef}
@@ -375,8 +536,15 @@ export function ParetoChart({
             y2={y(0)}
             className="axis-line"
           />
-          {ticks(max, width < 420 ? 3 : 4).map((tick) => (
+          {tickValues.map((tick) => (
             <g key={tick}>
+              <line
+                x1={x(tick)}
+                y1={top}
+                x2={x(tick)}
+                y2={y(0)}
+                className="grid-line"
+              />
               <line
                 x1={x(tick)}
                 y1={y(0)}
@@ -385,9 +553,19 @@ export function ParetoChart({
                 className="axis-line"
               />
               <text x={x(tick)} y={height - 26} textAnchor="middle" className="tick">
-                {tick.toFixed(2)}
+                {tick.toFixed(tickDecimals)}
               </text>
             </g>
+          ))}
+          {[0, 0.5, 1].map((value) => (
+            <line
+              key={`grid-${value}`}
+              x1={left}
+              y1={y(value)}
+              x2={width - right}
+              y2={y(value)}
+              className="grid-line"
+            />
           ))}
           {[0, 0.5, 1].map((value) => (
             <g key={value}>
@@ -404,7 +582,9 @@ export function ParetoChart({
             </g>
           ))}
           <text x={width / 2} y={height - 7} textAnchor="middle" className="axis-label">
-            中位延迟 / ms（轴从 0 开始）
+            {viewRange.start <= 0.0001
+              ? "中位延迟 / ms（轴从 0 开始）"
+              : `中位延迟 / ms（缩放范围 ${formatMs(rangeStart)} – ${formatMs(rangeEnd)}）`}
           </text>
           <text
             x={16}
@@ -415,10 +595,19 @@ export function ParetoChart({
           >
             正确性
           </text>
-          {points.map((point) => {
-            const label = labelById.get(point.impl_id);
-            const cx = x(point.median_ms);
-            const cy = y(point.correctness === "passed" ? 1 : 0);
+          {points
+            .map((point, index) => ({ point, index }))
+            .filter(
+              ({ point }) =>
+                point.median_ms >= rangeStart && point.median_ms <= rangeEnd,
+            )
+            .map(({ point, index }) => {
+            const position = pointPositions.get(point.impl_id);
+            const cx = position?.cx ?? x(point.median_ms);
+            const cy =
+              position?.cy ?? y(point.correctness === "passed" ? 1 : 0);
+            const baseY =
+              position?.baseY ?? y(point.correctness === "passed" ? 1 : 0);
             return (
               <g
                 key={point.impl_id}
@@ -428,11 +617,11 @@ export function ParetoChart({
                 tabIndex={0}
                 aria-label={`${point.adapter_version ?? shortHash(point.impl_id)} 中位延迟 ${formatMs(point.median_ms)}`}
                 aria-pressed={selectedId === point.impl_id}
-                onClick={() => setSelectedId(point.impl_id)}
+                onClick={() => selectPoint(point)}
                 onKeyDown={(event) => {
                   if (keySelect(event)) {
                     event.preventDefault();
-                    setSelectedId(point.impl_id);
+                    selectPoint(point);
                   }
                 }}
               >
@@ -441,22 +630,29 @@ export function ParetoChart({
                   {formatMs(point.median_ms)} · 正确性 {point.correctness} · 失败率{" "}
                   {(point.failure_rate.rate * 100).toFixed(1)}% · {point.visibility}
                 </title>
+                {Math.abs(cy - baseY) > 0.1 ? (
+                  <line
+                    x1={cx}
+                    y1={baseY}
+                    x2={cx}
+                    y2={cy}
+                    className={`point-stem point-stem-${point.correctness}`}
+                  />
+                ) : null}
                 <circle
                   cx={cx}
                   cy={cy}
-                  r={selectedId === point.impl_id ? 10 : 8}
+                  r={selectedId === point.impl_id ? 11 : 9}
                   className={point.correctness === "passed" ? "point-good" : "point-bad"}
                 />
-                {label ? (
-                  <text
-                    x={label.x}
-                    y={label.y}
-                    textAnchor={label.anchor}
-                    className="point-label"
-                  >
-                    {label.text}
-                  </text>
-                ) : null}
+                <text
+                  x={cx}
+                  y={cy + 4}
+                  textAnchor="middle"
+                  className="point-index"
+                >
+                  {index + 1}
+                </text>
               </g>
             );
           })}
@@ -464,9 +660,32 @@ export function ParetoChart({
             <text x={width / 2} y={height / 2} textAnchor="middle" className="empty-svg">
               无可比延迟点
             </text>
+          ) : points.filter(
+              (point) =>
+                point.median_ms >= rangeStart && point.median_ms <= rangeEnd,
+            ).length === 0 ? (
+            <text x={width / 2} y={height / 2} textAnchor="middle" className="empty-svg">
+              当前缩放范围内无数据点，请缩小或平移
+            </text>
           ) : null}
         </svg>
       </div>
+      <ol className="pareto-key" data-testid="pareto-key" aria-label="Pareto 点编号对应实现">
+        {points.map((point, index) => (
+          <li key={point.impl_id}>
+            <button
+              type="button"
+              className={`pareto-key-item${selectedId === point.impl_id ? " selected" : ""}`}
+              data-testid={`pareto-key-${point.impl_id}`}
+              onClick={() => selectPoint(point)}
+            >
+              <span className="pareto-key-index">{index + 1}</span>
+              <span>{pointLabelText(point)}</span>
+              <span className="sub">{formatMs(point.median_ms)}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
       {selected ? (
         <ChartSelection
           title={`选中实现：${selected.adapter_version ?? shortHash(selected.impl_id)}`}
@@ -477,6 +696,7 @@ export function ParetoChart({
             ["样本 / 轮数", `${selected.sample_count} / ${selected.round_count}`],
             ["可见性", selected.visibility],
             ["实现 ID", shortHash(selected.impl_id)],
+            ...manifestItems(manifests, selected.impl_id),
           ]}
           sourceHashes={selected.source_record_hashes}
           links={retestLinksFor("pareto")}
@@ -485,7 +705,7 @@ export function ParetoChart({
         />
       ) : null}
       <p className="note">
-        只画通过正确性门禁的实现；失败记录在卡片底部保留，不进入延迟比较。坐标轴从 0 开始，标签自动避让边缘。
+        只画通过正确性门禁的实现；失败记录在卡片底部保留，不进入延迟比较。圆点内编号对应下方可点击列表（同 adapter 多点附加 impl_id 短后缀）；同一正确性行内拥挤的点做轻微纵向错位并用细线回指原行。支持横轴放大 / 缩小 / 左右平移（放大以选中点或当前范围中心为中心），缩放后范围与刻度实时更新。
       </p>
     </ChartCard>
   );
@@ -494,14 +714,20 @@ export function ParetoChart({
 export function ComparisonChart({
   chart,
   onSelectRun,
+  manifests,
 }: {
   chart: ChartSpec<ComparisonData>;
   onSelectRun?: (runId: string) => void;
+  manifests?: Map<string, ImplementationManifest>;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const { wrapRef, width } = useChartWidth();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const series = chart.data.series;
+  const series = [...chart.data.series].sort((left, right) => {
+    const leftValue = left.median_ms ?? Number.POSITIVE_INFINITY;
+    const rightValue = right.median_ms ?? Number.POSITIVE_INFINITY;
+    return leftValue - rightValue || left.impl_id.localeCompare(right.impl_id);
+  });
   const selected = series.find((item) => item.impl_id === selectedId) ?? null;
   const narrow = width < 480;
   const left = narrow ? Math.max(84, Math.min(116, width * 0.34)) : 150;
@@ -527,8 +753,8 @@ export function ComparisonChart({
       onSelectRun={onSelectRun}
       dataTable={
         <ChartTable
-          caption={`逐实现对比数据 · ${chart.title}`}
-          headers={["实现", "中位延迟", "95% CI", "IQR / MAD", "状态", "样本 / 轮数", "可见性", "impl_id"]}
+          caption={`逐实现对比数据 · ${chart.title}（延迟单位 ms；误差棒为 95% CI；按中位延迟从低到高排序）`}
+          headers={["实现", "中位延迟 (ms)", "95% CI (ms)", "IQR / MAD", "状态", "样本 / 轮数", "可见性", "impl_id"]}
           rows={series.map((item) => [
             item.adapter_version ?? shortHash(item.impl_id),
             formatMs(item.median_ms),
@@ -544,6 +770,11 @@ export function ComparisonChart({
         />
       }
     >
+      <p className="chart-legend" data-testid="comparison-legend">
+        <span><i className="legend-bar" />中位延迟（蓝条，从 0 起）</span>
+        <span><i className="legend-ci" />95% CI 误差棒（与蓝条中心对齐）</span>
+        <span>按中位延迟升序；缺失 CI 留空不估算</span>
+      </p>
       <div className="chart-svg-wrap" ref={wrapRef}>
         <svg
           ref={svgRef}
@@ -585,6 +816,8 @@ export function ComparisonChart({
             const labelText = item.adapter_version ?? shortHash(item.impl_id);
             const displayLabel = truncateTextToWidth(labelText, left - 16, 12);
             const barY = narrow ? top + 18 : top;
+            const barHeight = narrow ? 16 : 20;
+            const barCenterY = barY + barHeight / 2;
             const ciText = formatCi(item.confidence_interval);
             const barLabel = formatMs(median);
             const barLabelX =
@@ -631,12 +864,12 @@ export function ComparisonChart({
                       x={left}
                       y={barY}
                       width={Math.max(1, x(median) - left)}
-                      height={narrow ? 16 : 20}
+                      height={barHeight}
                       className="bar"
                     />
                     <text
                       x={barLabelX}
-                      y={barY + (narrow ? 12 : 15)}
+                      y={narrow ? barY + 12 : barY - 4}
                       textAnchor={barLabelAnchor}
                       className="point-label bar-label"
                     >
@@ -646,21 +879,21 @@ export function ComparisonChart({
                       <g className="error-bar">
                         <line
                           x1={x(item.confidence_interval.lower)}
-                          y1={barY + 8}
+                          y1={barCenterY}
                           x2={x(item.confidence_interval.upper)}
-                          y2={barY + 8}
+                          y2={barCenterY}
                         />
                         <line
                           x1={x(item.confidence_interval.lower)}
-                          y1={barY + 3}
+                          y1={barCenterY - 6}
                           x2={x(item.confidence_interval.lower)}
-                          y2={barY + 13}
+                          y2={barCenterY + 6}
                         />
                         <line
                           x1={x(item.confidence_interval.upper)}
-                          y1={barY + 3}
+                          y1={barCenterY - 6}
                           x2={x(item.confidence_interval.upper)}
-                          y2={barY + 13}
+                          y2={barCenterY + 6}
                         />
                       </g>
                     ) : null}
@@ -704,6 +937,7 @@ export function ComparisonChart({
             ["状态", `${selected.status}${selected.reason ? ` · ${selected.reason}` : ""}`],
             ["样本 / 轮数", `${selected.sample_count} / ${selected.round_count}`],
             ["可见性", selected.visibility],
+            ...manifestItems(manifests, selected.impl_id),
           ]}
           sourceHashes={selected.source_record_hashes}
           links={retestLinksFor("comparison")}
@@ -712,7 +946,7 @@ export function ComparisonChart({
         />
       ) : null}
       <p className="note">
-        误差棒为 95% CI；条形从 0 起，不截断坐标轴。缺失 CI 时留空，不用估算补齐。长名称会截断并在详情/数据表保留完整值。
+        条形从 0 起不截断坐标轴；误差棒为 95% CI 并与蓝条中心对齐；缺失 CI 留空，不用估算补齐。长名称截断并在详情/数据表保留完整值。
       </p>
     </ChartCard>
   );
@@ -721,16 +955,28 @@ export function ComparisonChart({
 export function HeatmapChart({
   chart,
   onSelectRun,
+  manifests,
 }: {
   chart: ChartSpec<HeatmapData>;
   onSelectRun?: (runId: string) => void;
+  manifests?: Map<string, ImplementationManifest>;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const { wrapRef, width } = useChartWidth();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const { shape_ids: shapeIds, dtypes, cells } = chart.data;
+  const [selectedImpl, setSelectedImpl] = useState<string | null>(null);
+  const { shape_ids: shapeIds, dtypes, cells: allCells, shape_definitions } = chart.data;
+  const implIds =
+    chart.data.impl_ids && chart.data.impl_ids.length > 0
+      ? chart.data.impl_ids
+      : Array.from(new Set(allCells.map((cell) => cell.impl_id))).sort();
+  const activeImpl =
+    selectedImpl && implIds.includes(selectedImpl)
+      ? selectedImpl
+      : implIds[0] ?? null;
+  const cells = allCells.filter((cell) => !activeImpl || cell.impl_id === activeImpl);
   const selected = cells.find(
-    (cell) => `${cell.shape_id}-${cell.dtype}` === selectedKey,
+    (cell) => `${cell.shape_id}-${cell.dtype}-${cell.impl_id}` === selectedKey,
   ) ?? null;
   const max = Math.max(1e-9, ...cells.map((cell) => cell.median_ms ?? 0));
   const narrow = width < 420;
@@ -746,6 +992,8 @@ export function HeatmapChart({
   const svgWidth = Math.max(width, left + Math.max(1, dtypes.length) * cellWidth + right);
   const height = Math.max(170, top + Math.max(1, shapeIds.length) * cellHeight + 12);
   const needsScroll = svgWidth > width + 1;
+  const activeAdapter =
+    cells.find((cell) => cell.impl_id === activeImpl)?.adapter_version ?? null;
 
   return (
     <ChartCard
@@ -755,21 +1003,78 @@ export function HeatmapChart({
       onSelectRun={onSelectRun}
       dataTable={
         <ChartTable
-          caption={`shape × dtype 热力数据 · ${chart.title}`}
-          headers={["shape", "dtype", "状态", "失败 / 状态原因", "中位延迟", "样本数", "实现", "可见性"]}
-          rows={cells.map((cell) => [
+          caption={`shape × dtype 热力数据 · ${chart.title}（按实现拆分，不混算；延迟单位 ms）`}
+          headers={["实现", "adapter", "shape", "dtype", "状态", "失败 / 状态原因", "中位延迟 (ms)", "样本数", "可见性", "impl_id"]}
+          rows={allCells.map((cell) => [
+            manifestSummary(manifests?.get(cell.impl_id), cell.impl_id).name,
+            cell.adapter_version ?? "—",
             cell.shape_id,
             cell.dtype,
             cell.status,
             cell.reason ?? "—",
             formatMs(cell.median_ms),
             cell.sample_count,
-            cell.impl_ids.map(shortHash).join(", ") || "—",
             cell.visibility ?? "public",
+            shortHash(cell.impl_id),
           ])}
         />
       }
     >
+      <div className="heatmap-controls" data-testid="heatmap-controls">
+        <label className="component-picker">
+          <span className="picker-label">实现</span>
+          <select
+            data-testid="heatmap-impl-select"
+            value={activeImpl ?? ""}
+            onChange={(event) => {
+              setSelectedImpl(event.target.value);
+              setSelectedKey(null);
+            }}
+          >
+            {implIds.map((implId) => {
+              const sample = allCells.find((cell) => cell.impl_id === implId);
+              const summary = manifestSummary(manifests?.get(implId), implId);
+              return (
+                <option key={implId} value={implId}>
+                  {summary.name} · {sample?.adapter_version ?? "unknown"} · {shortHash(implId)}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+        <span className="note" data-testid="heatmap-impl-note">
+          按实现拆分展示（同一 shape × dtype 不混算不同实现）；当前 {activeAdapter ?? "unknown"} ·{" "}
+          {manifestSummary(manifests?.get(activeImpl ?? ""), activeImpl ?? undefined).name}
+        </span>
+      </div>
+      <div className="heat-legend" data-testid="heat-legend">
+        <span>色阶（ms；相对当前实现最大中位延迟）：</span>
+        {[0, 1, 2, 3, 4].map((level) => (
+          <span key={level} className="heat-legend-item">
+            <i className={`heat-swatch heat-${level}`} />
+            {level === 0 ? "低" : level === 4 ? "高" : ""}
+          </span>
+        ))}
+        <span className="heat-legend-item">
+          <i className="heat-swatch heat-failed" />failed
+        </span>
+        <span className="heat-legend-item">
+          <i className="heat-swatch heat-missing" />missing / not_available
+        </span>
+      </div>
+      {shape_definitions && Object.keys(shape_definitions).length > 0 ? (
+        <details className="shape-definitions" data-testid="shape-definitions">
+          <summary>shape 定义说明（{Object.keys(shape_definitions).length} 个）</summary>
+          <dl className="build-meta">
+            {Object.entries(shape_definitions).map(([shapeId, definition]) => (
+              <div key={shapeId}>
+                <dt>{shapeId}</dt>
+                <dd>{shapeDefinitionText(definition)}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      ) : null}
       <div
         className={`chart-svg-wrap${needsScroll ? " chart-scroll" : ""}`}
         ref={wrapRef}
@@ -785,9 +1090,9 @@ export function HeatmapChart({
           style={{ width: needsScroll ? `${svgWidth}px` : "100%" }}
           viewBox={`0 0 ${svgWidth} ${height}`}
           role="group"
-          aria-label={chart.title}
+          aria-label={`${chart.title} · ${manifestSummary(manifests?.get(activeImpl ?? ""), activeImpl ?? undefined).name}`}
         >
-          <desc>{`chart ${chart.chart_id}; sources ${chart.source_record_hashes.join(",")}`}</desc>
+          <desc>{`chart ${chart.chart_id}; impl ${activeImpl ?? "unknown"}; sources ${chart.source_record_hashes.join(",")}`}</desc>
           {dtypes.map((dtype, column) => (
             <text
               key={dtype}
@@ -807,7 +1112,11 @@ export function HeatmapChart({
               textAnchor="end"
               className="point-label"
             >
-              <title>{shapeId}</title>
+              <title>
+                {shape_definitions?.[shapeId]
+                  ? `${shapeId}: ${shapeDefinitionText(shape_definitions[shapeId])}`
+                  : shapeId}
+              </title>
               {truncateTextToWidth(shapeId, left - 12, 12)}
             </text>
           ))}
@@ -817,7 +1126,7 @@ export function HeatmapChart({
             if (column < 0 || row < 0) return null;
             const x = left + column * cellWidth;
             const y = top + row * cellHeight;
-            const key = `${cell.shape_id}-${cell.dtype}`;
+            const key = `${cell.shape_id}-${cell.dtype}-${cell.impl_id}`;
             const visual = heatmapCellVisual(cell, max);
             const reason = visual.fullReason;
             return (
@@ -838,7 +1147,8 @@ export function HeatmapChart({
                 }}
               >
                 <title>
-                  {cell.shape_id} / {cell.dtype} · {cell.status}
+                  {cell.shape_id} / {cell.dtype} · {cell.adapter_version ?? shortHash(cell.impl_id)} ·{" "}
+                  {cell.status}
                   {reason ? `: ${reason}` : ""} · 中位 {formatMs(cell.median_ms)} ·{" "}
                   {cell.sample_count} samples · {cell.visibility ?? "public"}
                 </title>
@@ -880,10 +1190,15 @@ export function HeatmapChart({
         <ChartSelection
           title={`选中单元格：${selected.shape_id} / ${selected.dtype}`}
           items={[
+            ["实现", `${selected.adapter_version ?? "—"} · ${shortHash(selected.impl_id)}`],
+            ...manifestItems(manifests, selected.impl_id),
             ["状态", `${selected.status}${selected.reason ? ` · ${selected.reason}` : ""}`],
             ["中位延迟", formatMs(selected.median_ms)],
             ["样本数", String(selected.sample_count)],
-            ["实现", selected.impl_ids.map(shortHash).join(", ") || "—"],
+            [
+              "失败率",
+              `${(selected.failure_rate.rate * 100).toFixed(1)}%（${selected.failure_rate.failed}/${selected.failure_rate.total}）`,
+            ],
             ["可见性", selected.visibility ?? "public"],
           ]}
           sourceHashes={selected.source_record_hashes}
@@ -893,7 +1208,7 @@ export function HeatmapChart({
         />
       ) : null}
       <p className="note">
-        失败单元格显式标注 failed 与原因并保留在数据表中；配色使用主题 token 与 AA 对比文字，不只靠颜色传递状态。点击单元格查看实现与来源记录。
+        热力图按实现拆分展示（同一 shape × dtype 不混算不同实现）；失败单元格显式标注 failed 与原因并保留在数据表中；配色使用主题 token 与 AA 对比文字，不只靠颜色传递状态。
       </p>
     </ChartCard>
   );
@@ -902,15 +1217,58 @@ export function HeatmapChart({
 export function LineageChart({
   chart,
   onSelectRun,
+  manifests,
+  diagnosedRunIds,
+  highlightRunId,
 }: {
   chart: ChartSpec<LineageData>;
   onSelectRun?: (runId: string) => void;
+  manifests?: Map<string, ImplementationManifest>;
+  diagnosedRunIds?: ReadonlySet<string>;
+  highlightRunId?: string | null;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const { wrapRef, width } = useChartWidth();
   const entries = chart.data.entries;
-  const rowHeight = 62;
-  const height = Math.max(170, entries.length * rowHeight + 44);
+  const [copyStatus, setCopyStatus] = useState<string | null>(null);
+  const grouped = new Map<string, typeof entries>();
+  for (const entry of entries) {
+    const key = entry.adapter_version ?? shortHash(entry.impl_id);
+    const list = grouped.get(key) ?? [];
+    list.push(entry);
+    grouped.set(key, list);
+  }
+  const groups = Array.from(grouped.entries()).map(([key, list]) => {
+    const implIds = new Set(list.map((entry) => entry.impl_id));
+    const runs = new Set(list.map((entry) => entry.run_id));
+    const views = new Set(list.map((entry) => entry.view_id));
+    const failed = list.filter((entry) => entry.status !== "succeeded").length;
+    const errors = list
+      .map((entry) =>
+        entry.error_summary
+          ? `${entry.error_summary.stage}: ${entry.error_summary.message}`
+          : null,
+      )
+      .filter((value): value is string => Boolean(value));
+    const visibility = list.some(
+      (entry) => entry.visibility === "private" || entry.visibility === "closed",
+    )
+      ? "private"
+      : "public";
+    return {
+      key,
+      list,
+      implIds,
+      runs,
+      views,
+      succeeded: list.length - failed,
+      failed,
+      errors,
+      visibility,
+    };
+  });
+  const rowHeight = 52;
+  const height = Math.max(140, groups.length * rowHeight + 18);
   const margin = 8;
   const gap = width < 420 ? 10 : 18;
   const nodeWidth = Math.max(78, (width - margin * 2 - gap * 2) / 3);
@@ -919,6 +1277,10 @@ export function LineageChart({
     margin + nodeWidth + gap,
     margin + 2 * (nodeWidth + gap),
   ];
+  const copy = async (text: string) => {
+    const ok = await copyText(text);
+    setCopyStatus(ok ? `已复制 ${shortHash(text)}` : "复制失败：剪贴板不可用");
+  };
 
   return (
     <ChartCard
@@ -928,10 +1290,10 @@ export function LineageChart({
       onSelectRun={onSelectRun}
       dataTable={
         <ChartTable
-          caption={`测量血缘数据 · ${chart.title}`}
+          caption={`测量血缘数据 · ${chart.title}（按实现聚合；完整 hash 见下表）`}
           headers={["实现", "run_id", "record_hash", "view_id", "状态", "错误 / 原因", "可见性"]}
           rows={entries.map((entry) => [
-            entry.adapter_version ?? shortHash(entry.impl_id),
+            `${entry.adapter_version ?? shortHash(entry.impl_id)} · ${shortHash(entry.impl_id)}`,
             entry.run_id,
             entry.record_hash,
             entry.view_id,
@@ -951,113 +1313,239 @@ export function LineageChart({
           aria-label={chart.title}
         >
           <desc>{`chart ${chart.chart_id}; sources ${chart.source_record_hashes.join(",")}`}</desc>
-          {entries.map((entry, index) => {
-            const y = 30 + index * rowHeight;
-            const implLabel = truncateTextToWidth(
-              entry.adapter_version ?? shortHash(entry.impl_id),
-              nodeWidth - 14,
+          {groups.map((group, index) => {
+            const cy = 28 + index * rowHeight;
+            const boxY = cy - 14;
+            const textWidth = Math.max(20, nodeWidth - 20);
+            const adapterText = truncateTextToWidth(group.key, textWidth, 12);
+            const runsText = truncateTextToWidth(
+              `${group.runs.size} runs`,
+              textWidth,
               12,
             );
-            const errorText = entry.error_summary
-              ? truncateTextToWidth(
-                  `错误：${entry.error_summary.message}`,
-                  width - margin * 2,
-                  11,
-                )
-              : "";
+            const viewsText = truncateTextToWidth(
+              `${group.views.size} views`,
+              textWidth,
+              12,
+            );
+            const metaText = truncateTextToWidth(
+              `实现 ${group.implIds.size} · 成功 ${group.succeeded} · 失败 ${group.failed}${group.errors.length ? ` · 错误：${group.errors[0]}` : ""}`,
+              width - margin * 2 - 4,
+              10.5,
+            );
             return (
-              <g key={entry.record_hash} data-visibility={entry.visibility}>
+              <g key={group.key} data-visibility={group.visibility}>
                 <title>
-                  {entry.adapter_version ?? shortHash(entry.impl_id)} · run{" "}
-                  {shortHash(entry.run_id)} · {entry.status} · {entry.visibility}
-                  {entry.error_summary ? ` · ${entry.error_summary.message}` : ""}
+                  {group.key} · {group.runs.size} runs · {group.views.size} views ·{" "}
+                  {group.succeeded} succeeded / {group.failed} failed
+                  {group.errors.length ? ` · ${group.errors.join("; ")}` : ""}
                 </title>
                 <rect
                   x={nodeXs[0]}
-                  y={y - 16}
+                  y={boxY}
                   width={nodeWidth}
-                  height={30}
-                  rx={4}
+                  height={28}
+                  rx={5}
                   className="node"
                 />
-                <text x={nodeXs[0] + 8} y={y + 4} className="point-label">
-                  {implLabel}
+                <text
+                  x={nodeXs[0] + 10}
+                  y={cy}
+                  dominantBaseline="central"
+                  className="point-label"
+                >
+                  {adapterText}
                 </text>
                 <line
                   x1={nodeXs[0] + nodeWidth}
-                  y1={y - 1}
+                  y1={cy}
                   x2={nodeXs[1]}
-                  y2={y - 1}
+                  y2={cy}
                   className="edge"
                 />
                 <rect
                   x={nodeXs[1]}
-                  y={y - 16}
+                  y={boxY}
                   width={nodeWidth}
-                  height={30}
-                  rx={4}
+                  height={28}
+                  rx={5}
                   className="node"
                 />
-                <text x={nodeXs[1] + 8} y={y + 4} className="tick">
-                  run {shortHash(entry.run_id)}
+                <text
+                  x={nodeXs[1] + 10}
+                  y={cy}
+                  dominantBaseline="central"
+                  className="tick"
+                >
+                  {runsText}
                 </text>
                 <line
                   x1={nodeXs[1] + nodeWidth}
-                  y1={y - 1}
+                  y1={cy}
                   x2={nodeXs[2]}
-                  y2={y - 1}
+                  y2={cy}
                   className="edge"
                 />
                 <rect
                   x={nodeXs[2]}
-                  y={y - 16}
+                  y={boxY}
                   width={nodeWidth}
-                  height={30}
-                  rx={4}
+                  height={28}
+                  rx={5}
                   className="node"
                 />
-                <text x={nodeXs[2] + 8} y={y + 4} className="tick">
-                  view {shortHash(entry.view_id)}
+                <text
+                  x={nodeXs[2] + 10}
+                  y={cy}
+                  dominantBaseline="central"
+                  className="tick"
+                >
+                  {viewsText}
                 </text>
-                <text x={margin} y={y + 26} className="tick">
-                  {truncateTextToWidth(
-                    `record ${shortHash(entry.record_hash)} · ${entry.status}`,
-                    errorText ? Math.min(width - margin * 2, width * 0.45) : width - margin * 2,
-                    12,
-                  )}
+                <text x={margin} y={cy + 27} className="tick">
+                  {metaText}
                 </text>
-                {errorText ? (
-                  <text x={margin} y={y + 42} className="tick">
-                    {errorText}
-                  </text>
-                ) : null}
               </g>
             );
           })}
-          {entries.length === 0 ? (
+          {groups.length === 0 ? (
             <text x={width / 2} y={height / 2} textAnchor="middle" className="empty-svg">
               无测量血缘
             </text>
           ) : null}
         </svg>
       </div>
-      {onSelectRun && entries.length > 0 ? (
-        <div className="lineage-actions">
-          {entries.map((entry) => (
-            <button
-              key={`diagnosis-${entry.run_id}`}
-              type="button"
-              className="link-button"
-              data-testid={`lineage-diagnosis-${entry.run_id}`}
-              onClick={() => onSelectRun(entry.run_id)}
-            >
-              诊断 run {shortHash(entry.run_id)}
-            </button>
-          ))}
+      {entries.length > 0 ? (
+        <div className="lineage-summary" data-testid="lineage-summary">
+          <p className="copy-status" role="status" aria-live="polite">
+            {copyStatus ?? ""}
+          </p>
+          {groups.map((group) => {
+            const summary = manifestSummary(
+              manifests?.get(group.list[0].impl_id),
+              group.list[0].impl_id,
+            );
+            return (
+              <details
+                key={group.key}
+                className="lineage-group"
+                data-testid={`lineage-group-${group.key}`}
+                open={
+                  highlightRunId &&
+                  group.list.some((entry) => entry.run_id === highlightRunId)
+                    ? true
+                    : undefined
+                }
+              >
+                <summary>
+                  <strong>{group.key}</strong> · {summary.name} ·{" "}
+                  {group.list.length} 条记录（失败 {group.failed}）· 实现{" "}
+                  {group.implIds.size}
+                </summary>
+                <ul>
+                  {group.list.map((entry) => (
+                    <li
+                      key={entry.record_hash}
+                      data-visibility={entry.visibility}
+                      data-testid={`lineage-entry-${entry.run_id}`}
+                      className={[
+                        entry.status === "succeeded" ? "" : "failed",
+                        highlightRunId === entry.run_id ? "highlighted" : "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ") || undefined}
+                    >
+                      <div className="lineage-line">
+                        <span>
+                          {entry.started_at ?? "时间未记录"} · {entry.dtype} /{" "}
+                          {entry.shape_id} · {entry.status} · {entry.visibility}
+                        </span>
+                        <span className="mono hash-chain">
+                          {shortHash(entry.impl_id)} → {shortHash(entry.run_id)} → {shortHash(entry.view_id)} · record{" "}
+                          {shortHash(entry.record_hash)}
+                          <button
+                            type="button"
+                            className="copy-button"
+                            aria-label={`复制 record_hash ${entry.record_hash}`}
+                            onClick={() => void copy(entry.record_hash)}
+                          >
+                            复制 hash
+                          </button>
+                          {onSelectRun && (!diagnosedRunIds || diagnosedRunIds.has(entry.run_id)) ? (
+                            <button
+                              type="button"
+                              className="link-button"
+                              data-testid={`lineage-diagnosis-${entry.run_id}`}
+                              onClick={() => onSelectRun(entry.run_id)}
+                            >
+                              诊断
+                            </button>
+                          ) : onSelectRun ? (
+                            <span
+                              className="sub no-diagnosis"
+                              data-testid={`lineage-no-diagnosis-${entry.run_id}`}
+                            >
+                              无诊断
+                            </span>
+                          ) : null}
+                        </span>
+                      </div>
+                      {entry.error_summary ? (
+                        <div className="bad">
+                          {entry.error_summary.stage}: {entry.error_summary.message}
+                        </div>
+                      ) : null}
+                      <details className="entry-details" data-testid={`lineage-raw-${entry.run_id}`}>
+                        <summary>原始字段</summary>
+                        <dl className="build-meta">
+                          <div>
+                            <dt>run_id</dt>
+                            <dd className="mono">{entry.run_id}</dd>
+                          </div>
+                          <div>
+                            <dt>record_hash</dt>
+                            <dd className="mono">{entry.record_hash}</dd>
+                          </div>
+                          <div>
+                            <dt>view_id</dt>
+                            <dd className="mono">{entry.view_id}</dd>
+                          </div>
+                          <div>
+                            <dt>impl_id</dt>
+                            <dd className="mono">{entry.impl_id}</dd>
+                          </div>
+                          <div>
+                            <dt>source_commit</dt>
+                            <dd className="mono">{entry.source_commit ?? "—"}</dd>
+                          </div>
+                          <div>
+                            <dt>build_artifact_id</dt>
+                            <dd className="mono">{entry.build_artifact_id ?? "—"}</dd>
+                          </div>
+                          <div>
+                            <dt>env_fingerprint_id / code_version</dt>
+                            <dd className="mono">
+                              {entry.env_fingerprint_id} · {entry.code_version}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>view_source_record_hashes</dt>
+                            <dd className="mono">
+                              {entry.view_source_record_hashes.join(", ") || "—"}
+                            </dd>
+                          </div>
+                        </dl>
+                      </details>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            );
+          })}
         </div>
       ) : null}
       <p className="note">
-        每个点可回到 run_id / record_hash；view 由来源记录派生，原始记录不可改写。长文本自动截断，完整内容见数据表与 tooltip。
+        按实现聚合展示：节点为 实现 → 运行数 → 视图数，明细默认折叠（时间 / dtype / shape / 状态 / hash 链与诊断入口）；从运行记录「查看血缘」或本卡片选中记录可定位并高亮对应条目；仅已有诊断的运行显示「诊断」，其余标注「无诊断」。完整 hash 可复制，原始字段与数据表可展开；view 由来源记录派生，原始记录不可改写。
       </p>
     </ChartCard>
   );
@@ -1066,12 +1554,19 @@ export function LineageChart({
 export function StabilityChart({
   chart,
   onSelectRun,
+  manifests,
 }: {
   chart: ChartSpec<StabilityData>;
   onSelectRun?: (runId: string) => void;
+  manifests?: Map<string, ImplementationManifest>;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const { wrapRef, width } = useChartWidth();
+  const [selectedPoint, setSelectedPoint] = useState<{
+    implId: string;
+    session: string;
+    medianMs: number;
+  } | null>(null);
   const stability = chart.data.stability;
   const sessions = stability.sessions;
   const impls = stability.impls;
@@ -1080,11 +1575,11 @@ export function StabilityChart({
   );
   const max = Math.max(1e-9, ...allMedians) * 1.15;
   const narrow = width < 440;
-  const left = narrow ? 48 : 66;
+  const left = narrow ? 52 : 72;
   const right = 20;
   const top = 28;
-  const bottom = narrow ? 68 : 54;
-  const height = 290;
+  const bottom = narrow ? 116 : 104;
+  const height = 300;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const x = (index: number) =>
@@ -1093,17 +1588,31 @@ export function StabilityChart({
       ? plotWidth / 2
       : (index / (sessions.length - 1)) * plotWidth);
   const y = (value: number) => top + (1 - value / max) * plotHeight;
+  const seriesLabel = (implId: string) => {
+    const adapter = chart.data.adapter_versions?.[implId];
+    const summary = manifestSummary(manifests?.get(implId), implId);
+    return [adapter ?? summary.name, shortHash(implId)].filter(Boolean).join(" · ");
+  };
   const rows: ReactNode[][] = [];
   impls.forEach((implId) => {
     (stability.session_medians[implId] ?? []).forEach((point) => {
       rows.push([
-        shortHash(implId),
+        `${chart.data.adapter_versions?.[implId] ?? "—"} · ${shortHash(implId)}`,
         point.session,
         formatMs(point.median_ms),
         chart.data.visibility?.[implId] ?? "public",
       ]);
     });
   });
+  const selectedVisibility = selectedPoint
+    ? chart.data.visibility?.[selectedPoint.implId] ?? "public"
+    : "public";
+  const selectedDispersion = selectedPoint
+    ? stability.dispersion?.[selectedPoint.implId] ?? null
+    : null;
+  const selectedCi = selectedPoint
+    ? stability.confidence_interval?.[selectedPoint.implId] ?? null
+    : null;
 
   return (
     <ChartCard
@@ -1113,8 +1622,8 @@ export function StabilityChart({
       onSelectRun={onSelectRun}
       dataTable={
         <ChartTable
-          caption={`稳定性会话中位数 · ${chart.title}`}
-          headers={["实现", "会话", "中位延迟", "可见性"]}
+          caption={`稳定性会话中位数 · ${chart.title}（延迟单位 ms；会话时间为真实 started_at）`}
+          headers={["实现", "会话时间", "中位延迟 (ms)", "可见性"]}
           rows={rows}
         />
       }
@@ -1122,8 +1631,8 @@ export function StabilityChart({
       <div className="chart-legend" data-testid="stability-legend">
         {impls.map((implId, index) => (
           <span key={implId}>
-            <i className={`legend-dot series-${index % 5}`} />
-            {shortHash(implId)}
+            <i className={`legend-dot series-${index % 8}`} />
+            {seriesLabel(implId)}
           </span>
         ))}
       </div>
@@ -1141,6 +1650,13 @@ export function StabilityChart({
           {ticks(max, narrow ? 3 : 4).map((tick) => (
             <g key={tick}>
               <line
+                x1={left}
+                y1={y(tick)}
+                x2={width - right}
+                y2={y(tick)}
+                className="grid-line"
+              />
+              <line
                 x1={left - 4}
                 y1={y(tick)}
                 x2={left}
@@ -1152,24 +1668,71 @@ export function StabilityChart({
               </text>
             </g>
           ))}
-          {sessions.map((session, index) => {
-            const isFirst = index === 0;
-            const isLast = index === sessions.length - 1 && sessions.length > 1;
-            const labelX = isFirst ? left : isLast ? width - right : x(index);
-            const anchor = isFirst ? "start" : isLast ? "end" : "middle";
-            return (
-              <text
-                key={session}
-                x={labelX}
-                y={height - (narrow ? 40 : 30)}
-                textAnchor={anchor}
-                transform={narrow ? `rotate(-28 ${labelX} ${height - 40})` : undefined}
-                className="tick"
-              >
-                {formatSessionLabel(session)}
-              </text>
+          <text
+            x={16}
+            y={top + plotHeight / 2}
+            transform={`rotate(-90 16 ${top + plotHeight / 2})`}
+            textAnchor="middle"
+            className="axis-label"
+          >
+            中位延迟 / ms
+          </text>
+          <text
+            x={left + plotWidth / 2}
+            y={height - 8}
+            textAnchor="middle"
+            className="axis-label"
+          >
+            会话时间
+          </text>
+          {(() => {
+            const approxLabelWidth = 78;
+            const labelEvery = Math.max(
+              1,
+              Math.ceil((sessions.length * approxLabelWidth) / Math.max(plotWidth, 1)),
             );
-          })}
+            const labelIndices: number[] = [];
+            for (let i = 0; i < sessions.length; i += labelEvery) {
+              labelIndices.push(i);
+            }
+            const lastIndex = sessions.length - 1;
+            if (
+              lastIndex >= 0 &&
+              labelIndices[labelIndices.length - 1] !== lastIndex
+            ) {
+              const previous = labelIndices[labelIndices.length - 1];
+              if (previous !== undefined && x(lastIndex) - x(previous) < 64) {
+                labelIndices.pop();
+              }
+              labelIndices.push(lastIndex);
+            }
+            const rotate = narrow || labelEvery > 1;
+            const labelY = rotate ? height - (narrow ? 66 : 56) : height - (narrow ? 42 : 30);
+            return labelIndices.map((index) => {
+              const session = sessions[index];
+              const labelX = x(index);
+              return (
+                <g key={session}>
+                  <line
+                    x1={labelX}
+                    y1={y(0)}
+                    x2={labelX}
+                    y2={y(0) + 4}
+                    className="axis-line"
+                  />
+                  <text
+                    x={labelX}
+                    y={labelY}
+                    textAnchor={rotate ? "end" : "middle"}
+                    transform={rotate ? `rotate(-30 ${labelX} ${labelY})` : undefined}
+                    className="tick"
+                  >
+                    {formatSessionLabel(session)}
+                  </text>
+                </g>
+              );
+            });
+          })()}
           {impls.map((implId, seriesIndex) => {
             const points = stability.session_medians[implId] ?? [];
             const visibility = chart.data.visibility?.[implId] ?? "public";
@@ -1184,23 +1747,54 @@ export function StabilityChart({
                 {coords.length > 1 ? (
                   <polyline
                     points={coords.map((point) => `${point.cx},${point.cy}`).join(" ")}
-                    className={`series series-${seriesIndex % 5}`}
+                    className={`series series-${seriesIndex % 8}`}
                   />
                 ) : null}
-                {coords.map((point, index) => (
-                  <circle
-                    key={`${implId}-${index}`}
-                    cx={point.cx}
-                    cy={point.cy}
-                    r={5}
-                    className={`series-point series-${seriesIndex % 5}`}
-                  >
-                    <title>
-                      {shortHash(implId)} · 会话 {point.session} · 中位{" "}
-                      {formatMs(point.median_ms)} · {visibility}
-                    </title>
-                  </circle>
-                ))}
+                {coords.map((point, index) => {
+                  const active =
+                    selectedPoint?.implId === implId &&
+                    selectedPoint?.session === point.session;
+                  return (
+                    <g
+                      key={`${implId}-${index}`}
+                      data-testid={`stability-point-${implId}-${point.session}`}
+                      className={`selectable${active ? " selected" : ""}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${seriesLabel(implId)} 会话 ${point.session} 中位 ${formatMs(point.median_ms)} ${visibility}`}
+                      aria-pressed={active}
+                      onClick={() =>
+                        setSelectedPoint({
+                          implId,
+                          session: point.session,
+                          medianMs: point.median_ms,
+                        })
+                      }
+                      onKeyDown={(event) => {
+                        if (keySelect(event)) {
+                          event.preventDefault();
+                          setSelectedPoint({
+                            implId,
+                            session: point.session,
+                            medianMs: point.median_ms,
+                          });
+                        }
+                      }}
+                    >
+                      <circle
+                        cx={point.cx}
+                        cy={point.cy}
+                        r={active ? 7 : 5}
+                        className={`series-point series-${seriesIndex % 8}`}
+                      >
+                        <title>
+                          {seriesLabel(implId)} · 会话 {point.session} · 中位{" "}
+                          {formatMs(point.median_ms)} · {visibility}
+                        </title>
+                      </circle>
+                    </g>
+                  );
+                })}
               </g>
             );
           })}
@@ -1211,6 +1805,33 @@ export function StabilityChart({
           ) : null}
         </svg>
       </div>
+      {selectedPoint ? (
+        <ChartSelection
+          title={`选中会话点：${seriesLabel(selectedPoint.implId)} @ ${selectedPoint.session}`}
+          items={[
+            ["adapter / manifest", seriesLabel(selectedPoint.implId)],
+            ["manifest 名称", manifestSummary(manifests?.get(selectedPoint.implId), selectedPoint.implId).name],
+            ["会话时间", selectedPoint.session],
+            ["中位延迟", formatMs(selectedPoint.medianMs)],
+            [
+              "离散度 IQR / MAD",
+              selectedDispersion
+                ? `${selectedDispersion.iqr.toFixed(4)} / ${selectedDispersion.mad.toFixed(4)}`
+                : "—",
+            ],
+            [
+              "95% CI",
+              selectedCi
+                ? `[${selectedCi.lower.toFixed(4)}, ${selectedCi.upper.toFixed(4)}] · ${selectedCi.method}`
+                : "—",
+            ],
+            ["可见性", selectedVisibility],
+          ]}
+          links={retestLinksFor("stability")}
+          onSelectRun={onSelectRun}
+          testId="stability-selection"
+        />
+      ) : null}
       <dl className="metrics">
         <div>
           <dt>会话 / 日期</dt>
@@ -1232,12 +1853,16 @@ export function StabilityChart({
         </div>
       </dl>
       {stability.status === "insufficient" ? (
-        <p className="chart-state">
+        <p className="chart-state" data-testid="stability-state">
           会话中位数只作展示；稳定性结论不足：{stability.reason}
+        </p>
+      ) : stability.rank_reversal_rate === null ? (
+        <p className="chart-state" data-testid="stability-state">
+          覆盖达标（{stability.session_count} 会话 / {stability.date_count} 日期），但当前 dtype 没有跨会话重复出现的同一实现，排序指标不可计算（显示 — / null）；不补造数据。
         </p>
       ) : (
         <p className="note">
-          排序与相关性来自多会话；失败实现不进入延迟排名，但保留在失败记录中。横轴为 MM-DD HH:mm 会话时间。
+          排序与相关性来自多会话；失败实现不进入延迟排名，但保留在失败记录中。横轴为 MM-DD HH:mm 会话时间，纵轴为中位延迟 ms；离散度移至选中详情/对比图。
         </p>
       )}
     </ChartCard>
@@ -1286,9 +1911,11 @@ export function RooflineChart({
           </text>
         </svg>
       </div>
-      <p className="note">
+      <p className="note" data-testid="roofline-note">
         未获得峰值带宽或 bytes/flops 时只显示 not_available + reason，不编造 SOL。
-        补齐条件：EnvironmentFingerprint.peak_bandwidth（含来源）与按组件版本化 bytes/flops 公式进入 config_hash。
+        缺失条件：① 带来源的 EnvironmentFingerprint.peak_bandwidth（峰值带宽 / 峰值算力）；
+        ② 按组件版本化的 bytes 与 FLOPs 公式并纳入 config_hash；③ RunRecord 记录对应字段。
+        真实实现留待 L18 数据契约，不在本阶段伪造占位数值。
       </p>
     </ChartCard>
   );
@@ -1297,9 +1924,15 @@ export function RooflineChart({
 export function ChartRenderer({
   chart,
   onSelectRun,
+  manifests,
+  diagnosedRunIds,
+  highlightLineageRunId,
 }: {
   chart: ChartSpec<unknown>;
   onSelectRun?: (runId: string) => void;
+  manifests?: Map<string, ImplementationManifest>;
+  diagnosedRunIds?: ReadonlySet<string>;
+  highlightLineageRunId?: string | null;
 }) {
   switch (chart.chart_type) {
     case "pareto":
@@ -1307,6 +1940,7 @@ export function ChartRenderer({
         <ParetoChart
           chart={chart as ChartSpec<ParetoData>}
           onSelectRun={onSelectRun}
+          manifests={manifests}
         />
       );
     case "comparison":
@@ -1314,6 +1948,7 @@ export function ChartRenderer({
         <ComparisonChart
           chart={chart as ChartSpec<ComparisonData>}
           onSelectRun={onSelectRun}
+          manifests={manifests}
         />
       );
     case "heatmap":
@@ -1321,6 +1956,7 @@ export function ChartRenderer({
         <HeatmapChart
           chart={chart as ChartSpec<HeatmapData>}
           onSelectRun={onSelectRun}
+          manifests={manifests}
         />
       );
     case "lineage":
@@ -1328,6 +1964,9 @@ export function ChartRenderer({
         <LineageChart
           chart={chart as ChartSpec<LineageData>}
           onSelectRun={onSelectRun}
+          manifests={manifests}
+          diagnosedRunIds={diagnosedRunIds}
+          highlightRunId={highlightLineageRunId}
         />
       );
     case "stability":
@@ -1335,6 +1974,7 @@ export function ChartRenderer({
         <StabilityChart
           chart={chart as ChartSpec<StabilityData>}
           onSelectRun={onSelectRun}
+          manifests={manifests}
         />
       );
     case "roofline":

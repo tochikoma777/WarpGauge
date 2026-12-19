@@ -27,6 +27,7 @@ export type PublicReportPayload = {
   coverage: CoverageData | null;
   environment: Environment | null;
   generatedAt: string;
+  filteredPrivateLocal?: boolean;
 };
 
 function escapeHtml(value: unknown): string {
@@ -200,7 +201,10 @@ function renderHeatmapSvg(chart: ChartSpec<unknown>): string {
   const shapeIds = data.shape_ids ?? [];
   const dtypes = data.dtypes ?? [];
   const cells = (data.cells ?? []).filter((cell) => isPublic(cell.visibility));
-  const max = Math.max(1e-9, ...cells.map((cell) => cell.median_ms ?? 0));
+  if (cells.length === 0) {
+    return '<p class="muted">暂无公开热力数据。</p>';
+  }
+  const implIds = Array.from(new Set(cells.map((cell) => cell.impl_id))).sort();
   const cellWidth = 120;
   const cellHeight = 48;
   const left = 140;
@@ -219,35 +223,41 @@ function renderHeatmapSvg(chart: ChartSpec<unknown>): string {
         `<text x="${left - 8}" y="${top + row * cellHeight + cellHeight / 2 + 4}" text-anchor="end" class="chart-label">${escapeHtml(shapeId)}</text>`,
     )
     .join("");
-  const cellMarkup = cells
-    .map((cell) => {
-      const column = dtypes.indexOf(cell.dtype);
-      const row = shapeIds.indexOf(cell.shape_id);
-      if (column < 0 || row < 0) return "";
-      const ratio = cell.median_ms === null ? 0 : Math.min(1, cell.median_ms / max);
-      const style = heatStyle(cell.status, cell.median_ms, ratio);
-      const x = left + column * cellWidth;
-      const y = top + row * cellHeight;
-      const main = cell.status === "failed" ? "failed" : formatMs(cell.median_ms);
-      const second =
-        cell.status === "failed"
-          ? (cell.reason ?? "reason 未记录")
-          : `${cell.sample_count} samples`;
-      return `<g><rect x="${x}" y="${y}" width="${cellWidth - 6}" height="${cellHeight - 6}" rx="4" fill="${style.fill}" stroke="#d6e0ea"/><text x="${x + (cellWidth - 6) / 2}" y="${y + 18}" text-anchor="middle" class="chart-label" fill="${style.text}">${escapeHtml(main)}</text><text x="${x + (cellWidth - 6) / 2}" y="${y + 33}" text-anchor="middle" class="chart-tick" fill="${style.text}">${escapeHtml(second)}</text></g>`;
+  const svgs = implIds
+    .map((implId) => {
+      const implCells = cells.filter((cell) => cell.impl_id === implId);
+      const adapter =
+        implCells.find((cell) => cell.adapter_version)?.adapter_version ?? shortHash(implId);
+      const max = Math.max(1e-9, ...implCells.map((cell) => cell.median_ms ?? 0));
+      const cellMarkup = implCells
+        .map((cell) => {
+          const column = dtypes.indexOf(cell.dtype);
+          const row = shapeIds.indexOf(cell.shape_id);
+          if (column < 0 || row < 0) return "";
+          const ratio = cell.median_ms === null ? 0 : Math.min(1, cell.median_ms / max);
+          const style = heatStyle(cell.status, cell.median_ms, ratio);
+          const x = left + column * cellWidth;
+          const y = top + row * cellHeight;
+          const main = cell.status === "failed" ? "failed" : formatMs(cell.median_ms);
+          const second =
+            cell.status === "failed"
+              ? (cell.reason ?? "reason 未记录")
+              : `${cell.sample_count} samples`;
+          return `<g><rect x="${x}" y="${y}" width="${cellWidth - 6}" height="${cellHeight - 6}" rx="4" fill="${style.fill}" stroke="#d6e0ea"/><text x="${x + (cellWidth - 6) / 2}" y="${y + 18}" text-anchor="middle" class="chart-label" fill="${style.text}">${escapeHtml(main)}</text><text x="${x + (cellWidth - 6) / 2}" y="${y + 33}" text-anchor="middle" class="chart-tick" fill="${style.text}">${escapeHtml(second)}</text></g>`;
+        })
+        .join("");
+      return `<h4>${escapeHtml(adapter)} · <code>${escapeHtml(shortHash(implId))}</code></h4>
+<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(chart.title)} · ${escapeHtml(adapter)}" class="report-chart-svg">
+    ${headers}${rowLabels}${cellMarkup || `<text x="${width / 2}" y="${height / 2}" text-anchor="middle" class="chart-tick">无 shape/dtype 记录</text>`}
+  </svg>`;
     })
     .join("");
   const rows = cells
     .map(
-      (cell) => `<tr><td>${escapeHtml(cell.shape_id)}</td><td>${escapeHtml(cell.dtype)}</td><td>${escapeHtml(cell.status)}${cell.reason ? ` · ${escapeHtml(cell.reason)}` : ""}</td><td>${escapeHtml(formatMs(cell.median_ms))}</td><td>${cell.sample_count}</td></tr>`,
+      (cell) => `<tr><td>${escapeHtml(cell.adapter_version ?? shortHash(cell.impl_id))}</td><td><code>${escapeHtml(shortHash(cell.impl_id))}</code></td><td>${escapeHtml(cell.shape_id)}</td><td>${escapeHtml(cell.dtype)}</td><td>${escapeHtml(cell.status)}${cell.reason ? ` · ${escapeHtml(cell.reason)}` : ""}</td><td>${escapeHtml(formatMs(cell.median_ms))}</td><td>${cell.sample_count}</td></tr>`,
     )
     .join("");
-  return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(chart.title)}" class="report-chart-svg">
-    ${headers}${rowLabels}${cellMarkup || `<text x="${width / 2}" y="${height / 2}" text-anchor="middle" class="chart-tick">无 shape/dtype 记录</text>`}
-  </svg>${
-    rows
-      ? `<table><caption>热力数据</caption><thead><tr><th>shape</th><th>dtype</th><th>状态 / 原因</th><th>中位延迟</th><th>样本数</th></tr></thead><tbody>${rows}</tbody></table>`
-      : ""
-  }`;
+  return `${svgs}<table><caption>热力数据（按实现拆分，不混算）</caption><thead><tr><th>实现</th><th>impl_id</th><th>shape</th><th>dtype</th><th>状态 / 原因</th><th>中位延迟</th><th>样本数</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function renderStabilitySvg(chart: ChartSpec<unknown>): string {
@@ -319,7 +329,11 @@ function renderStabilitySvg(chart: ChartSpec<unknown>): string {
     ${sessionLabels}${seriesMarkup}
     <text x="${left - 8}" y="${top + 4}" text-anchor="end" class="chart-tick">${max.toFixed(2)} ms</text>
   </svg>
-  <p class="muted">稳定性：${escapeHtml(stability.status)}${stability.reason ? ` · ${escapeHtml(stability.reason)}` : ""} · 会话 ${stability.session_count} / 日期 ${stability.date_count} · 排序反转率 ${escapeHtml(String(stability.rank_reversal_rate ?? "—"))}</p>${
+  <p class="muted">稳定性：${escapeHtml(stability.status)}${stability.reason ? ` · ${escapeHtml(stability.reason)}` : ""} · 会话 ${stability.session_count} / 日期 ${stability.date_count} · 排序反转率 ${escapeHtml(String(stability.rank_reversal_rate ?? "—"))}${
+    stability.status === "available" && stability.rank_reversal_rate === null
+      ? " · 覆盖达标但无跨会话重复实现，排序指标不可计算（null）"
+      : ""
+  }</p>${
     rows
       ? `<table><caption>稳定性会话中位数</caption><thead><tr><th>实现</th><th>会话中位数</th></tr></thead><tbody>${rows}</tbody></table>`
       : ""
@@ -559,6 +573,11 @@ export function buildReportHtml(payload: PublicReportPayload): string {
   <h2>摘要</h2>
   <p>公开运行记录 ${publicRuns.length} 条（失败 ${publicRuns.filter((run) => run.status !== "succeeded").length} 条保留）；公开 view ${publicViews.length} 条；图表 ${publicCharts.length} 张；候选 ${publicCandidates.length} 张；构建 ${publicBuilds.length} 条；诊断 ${publicDiagnoses.length} 条。</p>
   <p class="muted">公开导出来自 API 的公开视图（include_private=false）；private / closed 的源码 / 二进制 / 记录不进本报告。单图矢量 SVG 请在各图表卡片导出。</p>
+  ${
+    payload.filteredPrivateLocal
+      ? '<p class="warn" data-testid="report-private-notice">当前为本地私有数据：公开报告已过滤 private / closed 记录，仅展示公开可见内容；如需查看私有数据请使用本地页面或显式 include_private=true 的只读 API。公开导出永不包含 private / closed。</p>'
+      : ""
+  }
 
   <h2>当前组件测量摘要（${escapeHtml(componentLabel(payload.component))}）</h2>
   ${renderViews(payload.component, publicViews)}

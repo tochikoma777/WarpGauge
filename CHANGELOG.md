@@ -1,12 +1,31 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.22 · **对应 tag**：`v0.11.0` · **生成日期**：2026-12-19
+> **当前版本**：v0.23 · **对应 tag**：`v0.11.0` · **生成日期**：2026-12-19
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
 
-## [Unreleased] - 2026-12-19
+## [Unreleased] — 阶段 14（2026-12-19，执行完成待验收；未打 tag）
+
+阶段 14 L20 UI 深度再优化（按阶段 13 已采纳决定实施 W1–W6）：数据口径与可信展示、图表语义与可读性、页面降噪、导出与主题、真实数据补充与测试/文档刷新；不改变测量协议 / 正确性门禁 / RunRecord append-only / 公开导出私有过滤；负责人验收与 `/end` 前不创建 tag。
+
+### Added
+
+- 只读 API 扩展（保持既有调用兼容）：`GET /charts` / `/charts/{chart_id}` 支持可选 `dtype` 参数；Pareto / 对比 / 稳定性返回 `dtype_scope`（selected / available / primary / impl_count_selected / impl_count_total）；热力图 `cells` 按 `shape × dtype × impl_id` 拆分（不混算不同实现）并返回 `impl_ids` 与 `shape_definitions`；稳定性返回 `adapter_versions` 且标题收窄为「趋势稳定性」；`/runs` 摘要补充 `source_commit` / `build_artifact_id` / `env_fingerprint_id` / `code_version`。
+- 前端数据口径与可信展示：KPI 失败去重（timing 失败 + 诊断失败按唯一 run_id 去重）与可展开口径说明；顶部全局水印（环境/版本/协议/dtype/实现数/会话日期/私有模式）与每图紧凑条件标签 + 完整水印折叠；图表 dtype 显式切换与范围标注；接入 `/manifests` 并在覆盖详情可点击查看/复制 manifest 名称/语言/来源/许可证/完整 `impl_id`；热力图按实现拆分（选择器）、shape 定义说明、色阶图例、失败/缺失说明与数据表。
+- 图表语义与可读性：Pareto 横纵网格线与同 adapter 多点短后缀/避让；对比图 95% CI 误差棒与蓝条中心对齐、图例说明、按中位延迟排序、单位/数据表说明；稳定性坐标轴标题、点点击/键盘选中详情、adapter/manifest 图例、8 色不混淆、无重复实现时明示排序指标不可计算、离散度移至详情；血缘摘要优先按实现分组、hash 小号等宽可复制、原始字段折叠并修复按钮字体/表格布局；Roofline 缺失条件说明不伪造 SOL。
+- 页面降噪与交互：诊断标题清理、摘要优先（可用/不可用数、去重命中规则、归因摘要）、原始 metrics/窗口/版本/证据折叠、诊断运行表默认折叠；候选与构建主从布局 + 闸门/可见性筛选 + 独立日志面板；运行记录「查看诊断」文案、无诊断空态与行展开详情（run_id/record_hash/manifest/dtype/shape/可见性/来源/构建/跳转）。
+- 导出与视觉：公开 SVG 导出前检测公开可见数据节点，全部 private/closed 时阻止导出空图并明确提示；公开 HTML 报告对本地私有数据过滤给出明确提示；按实现拆分公开报告热力图；深色模式卡片/图表边界与网格对比增强；16 张视觉回归基线人工逐张核对后刷新。
+- 真实补数：固定 HEAD `78c16cf` 新目录 `tmp/stage14-data/`（19 条真实 timing / 5 impl / attention 3 会话同日 + 3 dtype × 3 shape + gemm 2 dtype + activation）；未伪造日期，跨真实日期 ≥2 天未完成已登记 ⚠️。证据汇总 `tmp/stage14-evidence/summary.json`。
+- 测试：pytest 194 passed（新增 4 项图表/API 契约测试，覆盖率 72%，4778/1336 missed）；vitest 46 passed（新增 6 项热力图按实现/对比误差棒/导出空图检测/报告私有提示/App KPI 与 manifest/ dtype 与候选筛选，覆盖率 89.99% statements / 67.51% branches / 79.22% functions）；`npm --prefix web run build` 通过；Playwright E2E 通过（16 截图 + 4 下载 + `export-blocked.txt`，证据 `tmp/stage14-evidence/browser/`）；`CI=1 python tests/check_docs.py` 通过；零云端支出。
+
+### Changed
+
+- `web/src/charts.tsx` / `report.ts` / `export.ts` / `App.tsx` / `panels/` / `CoverageMap.tsx` / `styles.css` / `types.ts` / `format.ts` 与 `src/warp_gauge/charts.py` / `api.py` 按上述行为更新；README / CONTRIBUTING / 设计方案 / 数据源手册 / UI 指南 / 状态 / 功能总览 / 开发日志 / 成本预算 / CODEBUDDY / 文档维护日志同步。
+- 新增阶段 14 验收报告 `docs/记录/验收报告/阶段14-—-2026-12-19.md`；`L20` 保持未关闭（待负责人验收确认）；规则指引内容校验继续遗留。
+
+## [Unreleased] - 2026-12-19（阶段 13，已收尾）
 
 阶段 13 UI 方案探讨（纯文档阶段，无任务卡、无代码改动、无 tag）：完成两轮 UI 问答（16+6 项）与全部优化决定落盘、用户指南派生、文档分层迁移与链接校验；阶段 14 任务卡已建立。
 

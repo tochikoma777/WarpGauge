@@ -20,6 +20,7 @@ def make_record(
     status: str = "succeeded",
     started_at: str = "2026-12-11T10:00:00.000Z",
     elapsed: float = 1.0,
+    dtype: str = "fp32",
 ) -> dict:
     succeeded = status == "succeeded"
     samples = (
@@ -70,7 +71,7 @@ def make_record(
         },
         extensions={
             "visibility": visibility,
-            "dtype": "fp32",
+            "dtype": dtype,
             "shape_id": shape_id,
             "component": "attention",
             "gate_status": "passed" if succeeded else "failed",
@@ -191,3 +192,97 @@ def test_private_records_are_excluded_from_public_charts(records):
         )
     pareto = charts[0]
     assert {point["impl_id"] for point in pareto["data"]["points"]} == {PUBLIC_IMPL}
+
+
+def test_dtype_selection_is_explicit_with_scope_metadata():
+    records = [
+        make_record(
+            impl_id="a" * 64,
+            adapter_version="fp32@1",
+            visibility="public",
+            elapsed=1.0,
+            dtype="fp32",
+        ),
+        make_record(
+            impl_id="a" * 64,
+            adapter_version="fp32@1",
+            visibility="public",
+            elapsed=0.9,
+            dtype="fp32",
+        ),
+        make_record(
+            impl_id="c" * 64,
+            adapter_version="bf16@1",
+            visibility="public",
+            elapsed=0.4,
+            dtype="bf16",
+        ),
+    ]
+    default_charts = build_charts(records, None, include_private=True)
+    pareto = default_charts[0]
+    assert pareto["data"]["dtype"] == "fp32"
+    assert pareto["data"]["dtype_scope"] == {
+        "selected": "fp32",
+        "available": ["bf16", "fp32"],
+        "primary": "fp32",
+        "impl_count_selected": 1,
+        "impl_count_total": 2,
+    }
+    bf16_charts = build_charts(records, None, include_private=True, dtype="bf16")
+    bf16_pareto = bf16_charts[0]
+    assert bf16_pareto["data"]["dtype"] == "bf16"
+    assert [point["impl_id"] for point in bf16_pareto["data"]["points"]] == ["c" * 64]
+    assert bf16_pareto["data"]["dtype_scope"]["impl_count_selected"] == 1
+    assert bf16_charts[1]["data"]["dtype"] == "bf16"
+    assert bf16_charts[3]["data"]["dtype"] == "bf16"
+
+
+def test_heatmap_splits_cells_per_implementation_without_mixing():
+    records = [
+        make_record(
+            impl_id="a" * 64,
+            adapter_version="slow@1",
+            visibility="public",
+            elapsed=2.0,
+        ),
+        make_record(
+            impl_id="b" * 64,
+            adapter_version="fast@1",
+            visibility="public",
+            elapsed=0.5,
+        ),
+    ]
+    charts = build_charts(records, None, include_private=True)
+    heatmap = charts[2]
+    data = heatmap["data"]
+    cells = data["cells"]
+    same_cell = [
+        cell
+        for cell in cells
+        if cell["shape_id"] == "mha_base" and cell["dtype"] == "fp32"
+    ]
+    assert {cell["impl_id"] for cell in same_cell} == {"a" * 64, "b" * 64}
+    by_impl = {cell["impl_id"]: cell for cell in same_cell}
+    assert by_impl["a" * 64]["median_ms"] > by_impl["b" * 64]["median_ms"]
+    assert by_impl["a" * 64]["adapter_version"] == "slow@1"
+    assert by_impl["b" * 64]["adapter_version"] == "fast@1"
+    assert set(data["impl_ids"]) == {"a" * 64, "b" * 64}
+    definitions = data["shape_definitions"]
+    assert definitions["mha_base"]["B"] == 2
+    assert definitions["mha_base"]["D"] == 64
+
+
+def test_stability_reports_adapter_versions_and_neutral_title():
+    records = [
+        make_record(
+            impl_id="a" * 64,
+            adapter_version="sdpa@1",
+            visibility="public",
+            started_at="2026-12-11T10:00:00.000Z",
+        )
+    ]
+    charts = build_charts(records, None, include_private=True)
+    stability = charts[3]
+    assert "与离散度" not in stability["title"]
+    assert stability["data"]["adapter_versions"]["a" * 64] == "sdpa@1"
+    assert stability["data"]["dtype_scope"]["selected"] == "fp32"
