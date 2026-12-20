@@ -2,10 +2,12 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -17,8 +19,11 @@ import { chromium } from "playwright";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webDir = path.resolve(here, "..");
 const repoDir = path.resolve(webDir, "..");
-const dataDir = path.resolve(
+const sourceDataDir = path.resolve(
   process.env.WG_E2E_DATA || path.join(repoDir, "tmp/stage9-runs/local-data"),
+);
+const dataDir = path.resolve(
+  process.env.WG_E2E_WORK_DATA || path.join(repoDir, "tmp/stage16-e2e-data"),
 );
 const evidenceDir = path.resolve(
   process.env.WG_E2E_EVIDENCE ||
@@ -957,8 +962,15 @@ async function runSimpleFlow(browser) {
   // Fresh context without URL mode / localStorage defaults to simple mode.
   await page.goto(uiBase, { waitUntil: "networkidle" });
   await page.getByTestId("simple-shell").waitFor({ timeout: 15000 });
-  await page.getByTestId("source-workbench").waitFor({ timeout: 15000 });
   await page.getByTestId("simple-dashboard").waitFor({ timeout: 15000 });
+  assert(
+    (await page.getByTestId("source-workbench").count()) === 0,
+    "simple mode must start with the chart workspace only",
+  );
+  assert(
+    (await page.getByTestId("simple-workspace-charts").getAttribute("aria-selected")) === "true",
+    "chart workspace must be selected by default",
+  );
   await page.getByTestId("chart-pareto").waitFor({ timeout: 15000 });
   assert(
     (await page.getByTestId("mode-simple").getAttribute("aria-pressed")) === "true",
@@ -994,6 +1006,8 @@ async function runSimpleFlow(browser) {
   );
 
   // Local CUDA source draft editing stays browser-local and resets cleanly.
+  await page.getByTestId("simple-workspace-source").click();
+  await page.getByTestId("source-workbench").waitFor({ timeout: 15000 });
   const implSelect = page.getByTestId("source-impl-select");
   await implSelect.selectOption({ label: "local-cuda-example-silu" });
   await page.getByTestId("source-editor").waitFor({ timeout: 10000 });
@@ -1039,6 +1053,7 @@ async function runSimpleFlow(browser) {
   assert(draftKeys.length === 1, `expected one browser draft key, got ${draftKeys.length}`);
   // Refresh keeps the browser draft and never writes source files.
   await page.reload({ waitUntil: "networkidle" });
+  await page.getByTestId("simple-workspace-source").click();
   await page.getByTestId("source-workbench").waitFor({ timeout: 15000 });
   await page.getByTestId("source-impl-select").selectOption({ label: "local-cuda-example-silu" });
   await page.getByTestId("source-editor").waitFor({ timeout: 10000 });
@@ -1076,6 +1091,8 @@ async function runSimpleFlow(browser) {
   }
 
   // Single chart type switch keeps one chart visible.
+  await page.getByTestId("simple-workspace-charts").click();
+  await page.getByTestId("simple-dashboard").waitFor({ timeout: 15000 });
   const chartTypeSelect = page.getByTestId("simple-chart-type-select");
   const chartTypeOptions = await chartTypeSelect
     .locator("option")
@@ -1177,7 +1194,7 @@ async function runSimpleFlow(browser) {
 
   // Mobile stacked layout without horizontal overflow.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByTestId("source-editor").waitFor({ timeout: 10000 });
+  await page.getByTestId("simple-dashboard").waitFor({ timeout: 10000 });
   await waitForSettled(page);
   await page.waitForTimeout(300);
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -1185,17 +1202,12 @@ async function runSimpleFlow(browser) {
     () => document.documentElement.scrollWidth > window.innerWidth + 1,
   );
   assert(!mobileOverflow, "simple mobile layout has horizontal overflow");
-  const stacked = await page.evaluate(() => {
-    const source = document.querySelector('[data-testid="source-workbench"]');
-    const dashboard = document.querySelector('[data-testid="simple-dashboard"]');
-    if (!source || !dashboard) return null;
-    const sourceBox = source.getBoundingClientRect();
-    const dashboardBox = dashboard.getBoundingClientRect();
-    return { sourceBottom: sourceBox.bottom, dashboardTop: dashboardBox.top };
-  });
+  const activePanels = await page
+    .locator('[data-testid="source-workbench"], [data-testid="simple-dashboard"]')
+    .count();
   assert(
-    stacked && stacked.dashboardTop >= stacked.sourceBottom - 1,
-    "simple mobile layout does not stack source above dashboard",
+    activePanels === 1,
+    `simple workspace must show exactly one full-width panel, got ${activePanels}`,
   );
   await page.waitForTimeout(250);
   await capture(page, "simple-mobile-light.png", { fullPage: true });
@@ -1207,6 +1219,240 @@ async function runSimpleFlow(browser) {
   assert(consoleErrors.length === 0, `simple console errors: ${consoleErrors.join(" | ")}`);
   assert(pageErrors.length === 0, `simple page errors: ${pageErrors.join(" | ")}`);
   await context.close();
+}
+
+
+function prepareWorkData() {
+  assert(existsSync(sourceDataDir), `source evidence data dir not found: ${sourceDataDir}`);
+  if (process.env.WG_E2E_KEEP_WORK_DATA === "1" && existsSync(dataDir)) return;
+  rmSync(dataDir, { recursive: true, force: true });
+  cpSync(sourceDataDir, dataDir, { recursive: true });
+}
+
+async function runStage16Flow(browser) {
+  await startApiForData(dataDir);
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    deviceScaleFactor: 1,
+    reducedMotion: "reduce",
+  });
+  const page = await context.newPage();
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    if (message.location()?.url?.includes("favicon.ico")) return;
+    consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => pageErrors.push(String(error)));
+  const expectRealBuild = process.env.WG_E2E_EXPECT_REAL_BUILD === "1";
+
+  const runsBefore = (await (await fetch(`${apiBase}/runs?include_private=true`)).json()).count;
+  await page.goto(uiBase, { waitUntil: "networkidle" });
+  await page.getByTestId("simple-shell").waitFor({ timeout: 15000 });
+  await page.getByTestId("simple-workspace-source").click();
+  await page.getByTestId("source-workbench").waitFor({ timeout: 15000 });
+  await page.getByTestId("source-impl-select").selectOption({ label: "local-cuda-example-silu" });
+  await page.getByTestId("source-editor").waitFor({ timeout: 10000 });
+  const editor = page.getByTestId("source-editor");
+  const baselineText = await editor.inputValue();
+  const revisionText = `// stage16 e2e revision\n${baselineText}`;
+  await editor.fill(revisionText);
+  await page.getByTestId("simple-workspace-source").click();
+  await page.getByTestId("source-workbench").waitFor({ timeout: 15000 });
+  assert(
+    ((await page.getByTestId("experiment-toggle").textContent()) || "").includes("未保存"),
+    "collapsed summary must mark draft unsaved",
+  );
+  assert(
+    (await page.getByTestId("experiment-drawer").count()) === 0,
+    "experiment tools must be collapsed by default",
+  );
+  await page.getByTestId("experiment-toggle").click();
+  await page.getByTestId("experiment-drawer").waitFor();
+  await page.getByTestId("draft-unsaved-badge").waitFor();
+  assert(
+    ((await page.getByTestId("draft-unsaved-badge").textContent()) || "").includes("未保存"),
+    "draft must be marked unsaved before save",
+  );
+  await page.getByTestId("save-revision-button").click();
+  await page.getByTestId("save-revision-confirm-text").waitFor({ timeout: 10000 });
+  assert(
+    (await page.locator('[data-testid="draft-unsaved-badge"]').textContent()).includes("未保存"),
+    "draft must remain unsaved until explicit confirmation",
+  );
+  await page.getByTestId("confirm-save-revision").click();
+  await page.getByTestId("save-revision-status").waitFor({ timeout: 15000 });
+  assert(
+    ((await page.getByTestId("save-revision-status").textContent()) || "").includes("已保存不可变修订"),
+    "revision save status missing",
+  );
+  await page.getByTestId("revision-detail").waitFor({ timeout: 15000 });
+  assert(
+    ((await page.getByTestId("revision-diff").textContent()) || "").includes("stage16 e2e revision"),
+    "revision diff does not show saved draft edit",
+  );
+  assert(
+    ((await page.getByTestId("draft-unsaved-badge").textContent()) || "").includes("已保存为修订"),
+    "saved draft badge did not update",
+  );
+  assert(
+    !readFileSync(path.join(repoDir, "examples/local_cuda/silu.cu"), "utf-8").includes(
+      "stage16 e2e revision",
+    ),
+    "revision save modified repository source",
+  );
+  const revisionList = await (await fetch(`${apiBase}/revisions?include_private=true`)).json();
+  assert(revisionList.count === 1, `expected 1 saved revision, got ${revisionList.count}`);
+  const revisionId = revisionList.revisions[0].revision_id;
+
+  // Non-formal preview: must not add formal RunRecords.
+  await page.getByTestId("experiment-tab-preview").click();
+  await page.getByTestId("experiment-pane-preview").waitFor();
+  assert(
+    ((await page.getByTestId("preview-nonformal-note").textContent()) || "").includes("不写入正式记录"),
+    "preview must be visibly non-formal",
+  );
+  await page.getByTestId("revision-preview-button").click();
+  await page
+    .getByTestId("revision-preview-result")
+    .waitFor({ timeout: 240000 });
+  const previewStatus = await page
+    .getByTestId("revision-preview-result")
+    .getAttribute("data-preview-status");
+  assert(previewStatus, "preview result missing status");
+  if (expectRealBuild) {
+    assert(previewStatus === "succeeded", `expected real preview success, got ${previewStatus}`);
+    assert(
+      ((await page.getByTestId("revision-preview-metrics").textContent()) || "").includes("中位"),
+      "preview metrics missing",
+    );
+  } else {
+    assert(
+      previewStatus === "succeeded" ||
+        (await page.getByTestId("revision-preview-reason").count()) > 0,
+      "preview neither succeeded nor reported a reason",
+    );
+  }
+  assert(
+    ((await page.getByTestId("revision-preview-result").textContent()) || "").includes("formal=false"),
+    "preview result must expose formal=false",
+  );
+  const previews = await (await fetch(`${apiBase}/previews?include_private=true`)).json();
+  assert(previews.count >= 1, "preview was not recorded in previews store");
+  assert(previews.previews[0].formal === false, "preview formal flag must be false");
+  const runsAfterPreview = (await (await fetch(`${apiBase}/runs?include_private=true`)).json()).count;
+  assert(
+    runsAfterPreview === runsBefore,
+    `preview polluted formal runs (${runsBefore} -> ${runsAfterPreview})`,
+  );
+
+  // Formal evaluation requires an explicit human approver.
+  await page.getByTestId("experiment-tab-evaluation").click();
+  await page.getByTestId("experiment-pane-evaluation").waitFor();
+  const evalButton = page.getByTestId("revision-evaluate-button");
+  assert(await evalButton.isDisabled(), "formal evaluation must require explicit approver");
+  await page.getByTestId("evaluation-approver").fill("负责人");
+  assert(!(await evalButton.isDisabled()), "formal evaluation button did not enable after approver");
+  await evalButton.click();
+  await page
+    .getByTestId("evaluation-result")
+    .first()
+    .waitFor({ timeout: 240000 });
+  const evalStatus = await page
+    .getByTestId("evaluation-result")
+    .first()
+    .getAttribute("data-evaluation-status");
+  if (expectRealBuild) {
+    assert(evalStatus === "succeeded", `expected real formal evaluation success, got ${evalStatus}`);
+    assert(
+      ((await page.getByTestId("evaluation-gate").first().textContent()) || "").includes("passed"),
+      "formal evaluation gate status not passed",
+    );
+    assert(
+      ((await page.getByTestId("evaluation-metrics").first().textContent()) || "").includes("中位"),
+      "formal evaluation metrics missing",
+    );
+    const runsAfterEval = (await (await fetch(`${apiBase}/runs?include_private=true`)).json()).count;
+    assert(
+      runsAfterEval === runsBefore + 1,
+      `formal evaluation must append exactly one RunRecord (${runsBefore} -> ${runsAfterEval})`,
+    );
+    const evaluations = (await (await fetch(`${apiBase}/evaluations?include_private=true`)).json()).evaluations;
+    const evaluation = evaluations[evaluations.length - 1];
+    assert(evaluation.run_id && evaluation.lineage?.revision_id === revisionId, "evaluation lineage does not point back to revision");
+    assert(
+      ((await page.getByTestId("evaluation-label-display").first().textContent()) || "").includes("待标注"),
+      "unlabeled evaluation must show 待标注",
+    );
+    await page.getByTestId("open-label-form").first().click();
+    await page.getByTestId("label-labeler").fill("负责人");
+    await page.getByTestId("evaluation-label-select").selectOption("positive_optimization");
+    await page.getByTestId("label-reason").fill("stage16 真实构建门禁通过且计时稳定（人工复核）");
+    await page.getByTestId("label-submit").click();
+    await page.waitForFunction(
+      () => {
+        const node = document.querySelector('[data-testid="evaluation-label-display"]');
+        return node && (node.textContent || "").includes("正优化");
+      },
+      undefined,
+      { timeout: 15000 },
+    );
+    const labels = await (await fetch(`${apiBase}/evaluations/${evaluation.evaluation_id}/labels?include_private=true`)).json();
+    assert(labels.labels.length === 1 && labels.labels[0].labeler === "负责人", "human label API evidence missing");
+  } else {
+    assert(
+      evalStatus === "succeeded" || evalStatus === "failed",
+      `unexpected evaluation status ${evalStatus}`,
+    );
+  }
+
+  // Collapse the drawer before the default-state screenshot: simple mode stays clean.
+  await page.getByTestId("experiment-toggle").click();
+  await page.getByTestId("experiment-drawer").waitFor({ state: "detached" });
+  assert(
+    ((await page.getByTestId("experiment-toggle").textContent()) || "").includes("评测 succeeded"),
+    "collapsed summary should show formal evaluation status",
+  );
+  await page.evaluate(() => document.querySelector("#sources")?.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(200);
+  await capture(page, "stage16-simple-experiment.png", { fullPage: false });
+
+  // Detailed mode shows the same revision/evaluation/label lineage read-only.
+  await page.getByTestId("mode-detailed").click();
+  await page.getByTestId("revisions-panel").waitFor({ timeout: 15000 });
+  assert(
+    ((await page.getByTestId("revisions-panel").textContent()) || "").includes("源码修订与评测"),
+    "detailed revisions panel missing",
+  );
+  await page.evaluate(() => document.querySelector("#revisions")?.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(200);
+  const detailedPanelText = (await page.getByTestId("revisions-panel").textContent()) || "";
+  assert(
+    detailedPanelText.includes("源码修订与评测") && detailedPanelText.includes("标注"),
+    "detailed revisions panel missing revision/evaluation summary",
+  );
+  if (expectRealBuild) {
+    assert(
+      detailedPanelText.includes("succeeded") &&
+        detailedPanelText.includes("passed") &&
+        detailedPanelText.includes("正优化"),
+      "detailed revisions panel missing real evaluation/label state",
+    );
+  }
+
+  assert(consoleErrors.length === 0, `stage16 console errors: ${consoleErrors.join(" | ")}`);
+  assert(pageErrors.length === 0, `stage16 page errors: ${pageErrors.join(" | ")}`);
+  await context.close();
+  return {
+    revision_id: revisionId,
+    preview_status: previewStatus,
+    evaluation_status: evalStatus,
+    expect_real_build: expectRealBuild,
+    runs_before: runsBefore,
+    runs_after_preview: runsAfterPreview,
+    runs_after_evaluation: (await (await fetch(`${apiBase}/runs?include_private=true`)).json()).count,
+  };
 }
 
 function visualTolerance() {
@@ -1326,6 +1572,7 @@ async function checkVisualRegression(browser) {
 async function main() {
   ensureDir(path.join(evidenceDir, "screenshots"));
   ensureDir(path.join(evidenceDir, "downloads"));
+  prepareWorkData();
   let browser;
   try {
     await ensureServers();
@@ -1335,10 +1582,13 @@ async function main() {
     await runDiagnosisFlow(browser);
     await runPublicReportFlow(browser);
     await runSimpleFlow(browser);
+    const stage16 = await runStage16Flow(browser);
     const compared = await checkVisualRegression(browser);
     const summary = {
       generated_at: new Date().toISOString(),
+      source_data_dir: sourceDataDir,
       data_dir: dataDir,
+      stage16_flow: stage16,
       screenshots: screenshots.map((item) => path.relative(repoDir, item)),
       downloads: downloads.map((item) => path.relative(repoDir, item)),
       regression_baselines: compared,

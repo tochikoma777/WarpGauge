@@ -221,6 +221,20 @@ function stubFetch(overrides: Record<string, unknown> = {}) {
   return mock;
 }
 
+async function switchWorkspace(
+  container: HTMLElement,
+  workspace: "charts" | "source",
+) {
+  await act(async () => {
+    const tab = container.querySelector(
+      `[data-testid="simple-workspace-${workspace}"]`,
+    ) as HTMLButtonElement | null;
+    if (!tab) throw new Error(`missing workspace tab: ${workspace}`);
+    tab.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 async function renderApp(options: { mode?: string | null; clearStorage?: boolean } = {}) {
   if (options.clearStorage) {
     localStorage.clear();
@@ -260,7 +274,9 @@ describe("dual-mode UI", () => {
     expect(shell).not.toBeNull();
     expect(container.querySelector('[data-testid="view-mode-toggle"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="mode-simple"]')?.getAttribute("aria-pressed")).toBe("true");
-    expect(container.querySelector('[data-testid="source-workbench"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="simple-workspace-charts"]')?.getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector('[data-testid="simple-workspace-source"]')?.getAttribute("aria-selected")).toBe("false");
+    expect(container.querySelector('[data-testid="source-workbench"]')).toBeNull();
     expect(container.querySelector('[data-testid="simple-dashboard"]')).not.toBeNull();
     // Simple mode hides detailed header / panels and all export entries.
     expect(container.querySelector('[data-testid="export-report"]')).toBeNull();
@@ -341,6 +357,7 @@ describe("dual-mode UI", () => {
   it("reads all sources read-only and keeps browser drafts for local CUDA only", async () => {
     const fetchMock = stubFetch();
     const { container, root } = await renderApp({ mode: "simple" });
+    await switchWorkspace(container, "source");
 
     // Default first source: editable local CUDA file with textarea.
     const editor = container.querySelector('[data-testid="source-editor"]') as HTMLTextAreaElement;
@@ -439,10 +456,10 @@ describe("dual-mode UI", () => {
     });
     vi.stubGlobal("fetch", mock);
     const { container, root } = await renderApp({ mode: "simple" });
-
     expect(container.querySelector('[data-testid="simple-charts-error"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="retry-simple-charts"]')).not.toBeNull();
 
+    await switchWorkspace(container, "source");
     await act(async () => {
       (container.querySelector('[data-testid="source-copy"]') as HTMLButtonElement).click();
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -451,6 +468,7 @@ describe("dual-mode UI", () => {
     expect(container.querySelector('[data-testid="source-copy-status"]')?.textContent).toContain("已复制");
 
     failCharts = false;
+    await switchWorkspace(container, "charts");
     await act(async () => {
       (container.querySelector('[data-testid="retry-simple-charts"]') as HTMLButtonElement).click();
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -463,6 +481,7 @@ describe("dual-mode UI", () => {
   it("shows source empty and retry error states truthfully", async () => {
     stubFetch({ "/sources": { sources: [] } });
     let rendered = await renderApp({ mode: "simple" });
+    await switchWorkspace(rendered.container, "source");
     expect(
       rendered.container.querySelector('[data-testid="source-empty"]'),
     ).not.toBeNull();
@@ -484,6 +503,7 @@ describe("dual-mode UI", () => {
       }),
     );
     rendered = await renderApp({ mode: "simple" });
+    await switchWorkspace(rendered.container, "source");
     expect(rendered.container.querySelector('[data-testid="source-error"]')).not.toBeNull();
     expect(rendered.container.querySelector('[data-testid="retry-sources"]')).not.toBeNull();
     act(() => rendered.root.unmount());
