@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { errorMessage, fetchPrivateJson } from "./api";
 import { copyText } from "./clipboard";
+import RevisionExperiment from "./RevisionExperiment";
 import {
   clearDraft,
   draftKey,
@@ -453,7 +454,7 @@ export default function SourceWorkbench({
                     aria-label={`${selectedPath ?? "源码"} 草稿编辑器`}
                     value={content}
                     spellCheck={false}
-                    rows={22}
+                    rows={12}
                     onChange={(event) => updateContent(event.target.value)}
                     onScroll={(event) => syncScroll(event.currentTarget)}
                   />
@@ -476,6 +477,16 @@ export default function SourceWorkbench({
             <p className="empty" data-testid="source-files-empty">
               没有可读取的源码文件
             </p>
+          ) : null}
+          {editable && selectedSource ? (
+            <RevisionExperiment
+              component={component}
+              implId={selectedSource.impl_id}
+              sourcePath={selectedPath}
+              content={content}
+              editable={editable}
+              dirty={dirty}
+            />
           ) : null}
         </>
       )}

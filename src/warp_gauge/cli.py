@@ -296,6 +296,18 @@ def command_run(args: argparse.Namespace) -> int:
                 "shape_id": shape["shape_id"],
                 "gate_status": report["status"],
                 "distribution": distribution,
+                **(
+                    {
+                        "revision_id": adapter["manifest"]["extensions"][
+                            "revision_id"
+                        ]
+                    }
+                    if isinstance(
+                        adapter["manifest"].get("extensions", {}).get("revision_id"),
+                        str,
+                    )
+                    else {}
+                ),
             },
             run_id=run_id,
             started_at=started_at,
@@ -760,6 +772,100 @@ def command_serve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_json_recipe(path: str) -> dict[str, Any]:
+    return _load_recipe(Path(path))
+
+
+def command_revision(args: argparse.Namespace) -> int:
+    from .evaluations import (
+        create_label,
+        evaluate_revision,
+        get_evaluation,
+        list_evaluations,
+    )
+    from .previews import run_preview
+    from .revisions import RevisionStore
+
+    root = Path(args.data)
+    try:
+        if args.revision_command == "save":
+            path = Path(args.file).read_text(encoding="utf-8")
+            record, created = RevisionStore(root).create(
+                {
+                    "impl_id": args.impl_id,
+                    "files": {args.path: path},
+                    "created_by": args.created_by,
+                    "source": "cli",
+                    "parent_revision_id": args.parent_revision_id,
+                    "visibility": args.visibility,
+                }
+            )
+            print(
+                json.dumps(
+                    {"created": created, "revision": record},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        elif args.revision_command == "list":
+            store = RevisionStore(root)
+            entries = store.list_entries(
+                component=args.component, include_private=args.include_private
+            )
+            print(json.dumps(entries, ensure_ascii=False, indent=2))
+        elif args.revision_command == "preview":
+            store = RevisionStore(root)
+            record = store.get(args.revision_id)
+            if record is None:
+                raise SystemExit(f"revision not found: {args.revision_id}")
+            preview = run_preview(
+                root,
+                record,
+                _load_json_recipe(args.recipe),
+                requested_by=args.requested_by,
+                timeout_seconds=args.timeout,
+            )
+            print(json.dumps(preview, ensure_ascii=False, indent=2))
+        elif args.revision_command == "evaluate":
+            evaluation = evaluate_revision(
+                root,
+                args.revision_id,
+                _load_json_recipe(args.recipe),
+                approved_by=args.approved_by,
+                requested_by=args.requested_by,
+                reason=args.reason,
+            )
+            print(json.dumps(evaluation, ensure_ascii=False, indent=2))
+        elif args.revision_command == "label":
+            label, created = create_label(
+                root,
+                args.evaluation_id,
+                label=args.label,
+                labeler=args.labeler,
+                reason=args.reason,
+                include_private=True,
+            )
+            evaluation = get_evaluation(root, args.evaluation_id, include_private=True)
+            print(
+                json.dumps(
+                    {"created": created, "label": label, "evaluation": evaluation},
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+        elif args.revision_command == "evaluations":
+            print(
+                json.dumps(
+                    list_evaluations(root, include_private=args.include_private),
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+    except ContractError as exc:
+        return _contract_error(exc)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="warp-gauge")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -830,6 +936,61 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
     serve.set_defaults(func=command_serve)
+
+    revision = sub.add_parser(
+        "revision", help="save immutable revisions, preview or formally evaluate them"
+    )
+    revision_sub = revision.add_subparsers(dest="revision_command", required=True)
+    revision_save = revision_sub.add_parser("save")
+    revision_save.add_argument("--impl-id", required=True)
+    revision_save.add_argument("--path", required=True)
+    revision_save.add_argument("--file", required=True)
+    revision_save.add_argument("--created-by", required=True)
+    revision_save.add_argument("--parent-revision-id", default=None)
+    revision_save.add_argument("--visibility", default=None)
+    revision_save.add_argument("--data", default=str(DEFAULT_DATA))
+    revision_save.set_defaults(func=command_revision)
+    revision_list = revision_sub.add_parser("list")
+    revision_list.add_argument("--component", default=None)
+    revision_list.add_argument("--include-private", action="store_true")
+    revision_list.add_argument("--data", default=str(DEFAULT_DATA))
+    revision_list.set_defaults(func=command_revision)
+    revision_preview = revision_sub.add_parser("preview")
+    revision_preview.add_argument("--revision-id", required=True)
+    revision_preview.add_argument("--recipe", required=True)
+    revision_preview.add_argument("--requested-by", default="local-user")
+    revision_preview.add_argument("--timeout", type=int, default=60)
+    revision_preview.add_argument("--data", default=str(DEFAULT_DATA))
+    revision_preview.set_defaults(func=command_revision)
+    revision_evaluate = revision_sub.add_parser("evaluate")
+    revision_evaluate.add_argument("--revision-id", required=True)
+    revision_evaluate.add_argument("--recipe", required=True)
+    revision_evaluate.add_argument("--approved-by", required=True)
+    revision_evaluate.add_argument("--requested-by", default=None)
+    revision_evaluate.add_argument("--reason", default=None)
+    revision_evaluate.add_argument("--data", default=str(DEFAULT_DATA))
+    revision_evaluate.set_defaults(func=command_revision)
+    revision_label = revision_sub.add_parser("label")
+    revision_label.add_argument("--evaluation-id", required=True)
+    revision_label.add_argument(
+        "--label",
+        required=True,
+        choices=[
+            "positive_optimization",
+            "negative_optimization",
+            "no_optimization",
+            "abandoned",
+            "pending",
+        ],
+    )
+    revision_label.add_argument("--labeler", required=True)
+    revision_label.add_argument("--reason", required=True)
+    revision_label.add_argument("--data", default=str(DEFAULT_DATA))
+    revision_label.set_defaults(func=command_revision)
+    revision_evaluations = revision_sub.add_parser("evaluations")
+    revision_evaluations.add_argument("--include-private", action="store_true")
+    revision_evaluations.add_argument("--data", default=str(DEFAULT_DATA))
+    revision_evaluations.set_defaults(func=command_revision)
     return parser
 
 

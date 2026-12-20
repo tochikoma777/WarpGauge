@@ -6,14 +6,24 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from .charts import build_charts
 from .components import COMPONENTS
 from .diagnosis import DiagnosticStore
+from .errors import ContractError
+from .evaluations import (
+    LabelStore,
+    create_label,
+    evaluate_revision,
+    get_evaluation,
+    list_evaluations,
+)
+from .previews import PreviewStore, run_preview
 from .records import RecordStore
 from .retrieval import BuildStore, CandidateStore, GateDecisionStore
+from .revisions import RevisionStore
 from .sources import (
     SourceNotFound,
     SourcePathError,
@@ -65,15 +75,29 @@ def create_app(data_dir: Path | str) -> FastAPI:
     candidates = CandidateStore(root)
     gate_decisions = GateDecisionStore(root)
     builds = BuildStore(root)
+    revisions = RevisionStore(root)
+    previews = PreviewStore(root)
+    labels = LabelStore(root)
     manifests_path = root / "manifests.jsonl"
 
     app = FastAPI(title="WarpGauge", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
+
+    def contract_http(exc: ContractError) -> None:
+        status = {
+            "not_found": 404,
+            "id_conflict": 409,
+            "invalid_state": 409,
+        }.get(exc.code, 400)
+        raise HTTPException(
+            status_code=status,
+            detail={"code": exc.code, "field": exc.field, "message": exc.message},
+        )
 
     def manifests() -> list[dict[str, Any]]:
         if not manifests_path.exists():
@@ -148,10 +172,14 @@ def create_app(data_dir: Path | str) -> FastAPI:
     def build_entry(build: dict[str, Any]) -> dict[str, Any]:
         card = candidates.get(build["candidate_id"])
         visibility = card.get("visibility", "public") if card else "closed"
+        revision_id = None
+        if card and isinstance(card.get("extensions"), dict):
+            revision_id = card["extensions"].get("revision_id")
         return {
             **build,
             "visibility": visibility,
             "candidate_gate_status": gate_decisions.status(build["candidate_id"]),
+            **({"revision_id": revision_id} if revision_id else {}),
         }
 
     def build_visible(build: dict[str, Any], include_private: bool) -> bool:
@@ -509,5 +537,169 @@ def create_app(data_dir: Path | str) -> FastAPI:
             raise HTTPException(status_code=400, detail="invalid source path") from None
         except SourceNotFound:
             raise HTTPException(status_code=404, detail="source file not found") from None
+
+    def visible_revision(revision_id: str, include_private: bool) -> dict[str, Any]:
+        record = revisions.get(revision_id)
+        if record is None or not RevisionStore.visible(record, include_private):
+            raise HTTPException(status_code=404, detail="revision not found")
+        return record
+
+    @app.get("/revisions")
+    def list_revisions(
+        include_private: bool = Query(False),
+        component: str | None = Query(None),
+    ) -> dict[str, Any]:
+        if component is not None and component not in COMPONENTS:
+            raise HTTPException(status_code=404, detail="component not found")
+        items = revisions.list_entries(
+            component=component, include_private=include_private
+        )
+        return {"count": len(items), "revisions": items}
+
+    @app.get("/revisions/{revision_id}")
+    def get_revision(
+        revision_id: str, include_private: bool = Query(False)
+    ) -> dict[str, Any]:
+        record = visible_revision(revision_id, include_private)
+        return revisions.entry(record, detail=True)
+
+    @app.post("/revisions")
+    def create_revision(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+        try:
+            record, created = revisions.create(payload)
+        except ContractError as exc:
+            contract_http(exc)
+        return {
+            "created": created,
+            "revision": revisions.entry(record, detail=True),
+        }
+
+    @app.get("/revisions/{revision_id}/diff")
+    def get_revision_diff(
+        revision_id: str, include_private: bool = Query(False)
+    ) -> dict[str, Any]:
+        record = visible_revision(revision_id, include_private)
+        return {
+            "revision_id": revision_id,
+            "changes": revisions.diff(record),
+        }
+
+    @app.get("/previews")
+    def list_previews(
+        include_private: bool = Query(False),
+        revision_id: str | None = Query(None),
+    ) -> dict[str, Any]:
+        visibility_by_revision = {
+            item["revision_id"]: item.get("visibility", "private")
+            for item in revisions.all()
+        }
+        items = previews.list_entries(
+            revision_id=revision_id,
+            include_private=include_private,
+            visibility_by_revision=visibility_by_revision,
+        )
+        return {"count": len(items), "previews": items}
+
+    @app.get("/previews/{preview_id}")
+    def get_preview(
+        preview_id: str, include_private: bool = Query(False)
+    ) -> dict[str, Any]:
+        record = previews.get(preview_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="preview not found")
+        record_visibility = record.get("visibility", "private")
+        if not include_private and record_visibility in {"private", "closed"}:
+            raise HTTPException(status_code=404, detail="preview not found")
+        return record
+
+    @app.post("/revisions/{revision_id}/preview")
+    def create_preview(
+        revision_id: str,
+        payload: dict[str, Any] = Body(...),
+        include_private: bool = Query(False),
+    ) -> dict[str, Any]:
+        record = visible_revision(revision_id, include_private)
+        try:
+            return run_preview(
+                root,
+                record,
+                payload.get("recipe"),
+                requested_by=payload.get("requested_by") or "local-user",
+                timeout_seconds=payload.get("timeout_seconds", 180),
+            )
+        except ContractError as exc:
+            contract_http(exc)
+
+    @app.get("/evaluations")
+    def list_evaluation_entries(
+        include_private: bool = Query(False),
+        revision_id: str | None = Query(None),
+    ) -> dict[str, Any]:
+        items = list_evaluations(
+            root, revision_id=revision_id, include_private=include_private
+        )
+        return {"count": len(items), "evaluations": items}
+
+    @app.get("/evaluations/{evaluation_id}")
+    def get_evaluation_entry(
+        evaluation_id: str, include_private: bool = Query(False)
+    ) -> dict[str, Any]:
+        entry = get_evaluation(root, evaluation_id, include_private=include_private)
+        if entry is None:
+            raise HTTPException(status_code=404, detail="evaluation not found")
+        return entry
+
+    @app.post("/revisions/{revision_id}/evaluations")
+    def create_evaluation(
+        revision_id: str,
+        payload: dict[str, Any] = Body(...),
+        include_private: bool = Query(False),
+    ) -> dict[str, Any]:
+        record = visible_revision(revision_id, include_private)
+        try:
+            return evaluate_revision(
+                root,
+                record["revision_id"],
+                payload.get("recipe"),
+                approved_by=payload.get("approved_by"),
+                requested_by=payload.get("requested_by"),
+                reason=payload.get("reason"),
+            )
+        except ContractError as exc:
+            contract_http(exc)
+
+    @app.get("/evaluations/{evaluation_id}/labels")
+    def list_evaluation_labels(
+        evaluation_id: str, include_private: bool = Query(False)
+    ) -> dict[str, Any]:
+        entry = get_evaluation(root, evaluation_id, include_private=include_private)
+        if entry is None:
+            raise HTTPException(status_code=404, detail="evaluation not found")
+        return {
+            "evaluation_id": evaluation_id,
+            "label_status": entry.get("label_status"),
+            "label_display": entry.get("label_display"),
+            "latest_label": entry.get("latest_label"),
+            "labels": entry.get("labels", []),
+        }
+
+    @app.post("/evaluations/{evaluation_id}/labels")
+    def create_evaluation_label(
+        evaluation_id: str,
+        payload: dict[str, Any] = Body(...),
+        include_private: bool = Query(False),
+    ) -> dict[str, Any]:
+        try:
+            label, created = create_label(
+                root,
+                evaluation_id,
+                label=payload.get("label"),
+                labeler=payload.get("labeler"),
+                reason=payload.get("reason"),
+                include_private=include_private,
+            )
+        except ContractError as exc:
+            contract_http(exc)
+        return {"created": created, "label": label}
 
     return app

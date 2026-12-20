@@ -976,6 +976,17 @@ def _local_cuda_manifest(
     }
     if prebuild:
         extensions["prebuild"] = True
+    candidate_extensions = candidate.get("extensions", {})
+    if isinstance(candidate_extensions, dict):
+        revision_id = candidate_extensions.get("revision_id")
+        if isinstance(revision_id, str) and _HEX64_RE.fullmatch(revision_id):
+            extensions["revision_id"] = revision_id
+            content_hash = candidate_extensions.get("revision_content_hash")
+            if isinstance(content_hash, str) and _HEX64_RE.fullmatch(content_hash):
+                extensions["revision_content_hash"] = content_hash
+            parent = candidate_extensions.get("parent_revision_id")
+            if isinstance(parent, str) and _HEX64_RE.fullmatch(parent):
+                extensions["parent_revision_id"] = parent
     manifest = {
         "schema_version": "implementation_manifest@1",
         "name": spec.get("manifest_name")

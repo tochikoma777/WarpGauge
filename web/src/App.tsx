@@ -7,6 +7,7 @@ import { shortHash } from "./format";
 import CandidatesPanel from "./panels/CandidatesPanel";
 import ChartsPanel from "./panels/ChartsPanel";
 import DiagnosisPanel from "./panels/DiagnosisPanel";
+import RevisionsPanel from "./panels/RevisionsPanel";
 import RunsPanel from "./panels/RunsPanel";
 import { buildReportHtml, downloadHtml } from "./report";
 import SimpleDashboard from "./SimpleDashboard";
@@ -37,6 +38,7 @@ type DataKey =
 type ThemeMode = "auto" | "light" | "dark";
 
 type ViewMode = "simple" | "detailed";
+type SimpleWorkspace = "charts" | "source";
 
 const VIEW_MODE_STORAGE_KEY = "wg-view-mode";
 
@@ -183,6 +185,7 @@ export default function App() {
   const [reportStatus, setReportStatus] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState("coverage");
   const [viewMode, setViewMode] = useState<ViewMode>(() => initialViewMode());
+  const [simpleWorkspace, setSimpleWorkspace] = useState<SimpleWorkspace>("charts");
   const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
@@ -758,25 +761,50 @@ export default function App() {
               </button>
             </div>
           ) : null}
-          <div className="simple-grid">
-            <SourceWorkbench component={component} />
-            <SimpleDashboard
-              component={component}
-              charts={charts}
-              loading={loading.charts}
-              error={errors.charts ?? null}
-              onRetry={() => setChartsReload((value) => value + 1)}
-              onSelectRun={focusRunDiagnosis}
-              manifests={manifestById}
-              availableDtypes={availableDtypes}
-              selectedDtype={chartDtype ?? availableDtypes[0] ?? null}
-              onSelectDtype={setChartDtype}
-              diagnosedRunIds={diagnosedRunIds}
-              highlightLineageRunId={highlightLineageRunId}
-              onOpenDetailed={(chartType) =>
-                changeViewMode("detailed", `chart-${chartType}`)
-              }
-            />
+          <div className="simple-workspace-tabs" role="tablist" aria-label="简洁版工作区">
+            <button
+              type="button"
+              role="tab"
+              className="simple-workspace-tab"
+              data-testid="simple-workspace-charts"
+              aria-selected={simpleWorkspace === "charts"}
+              onClick={() => setSimpleWorkspace("charts")}
+            >
+              性能图表
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="simple-workspace-tab"
+              data-testid="simple-workspace-source"
+              aria-selected={simpleWorkspace === "source"}
+              onClick={() => setSimpleWorkspace("source")}
+            >
+              源码实验
+            </button>
+          </div>
+          <div className="simple-workspace-full">
+            {simpleWorkspace === "source" ? (
+              <SourceWorkbench component={component} />
+            ) : (
+              <SimpleDashboard
+                component={component}
+                charts={charts}
+                loading={loading.charts}
+                error={errors.charts ?? null}
+                onRetry={() => setChartsReload((value) => value + 1)}
+                onSelectRun={focusRunDiagnosis}
+                manifests={manifestById}
+                availableDtypes={availableDtypes}
+                selectedDtype={chartDtype ?? availableDtypes[0] ?? null}
+                onSelectDtype={setChartDtype}
+                diagnosedRunIds={diagnosedRunIds}
+                highlightLineageRunId={highlightLineageRunId}
+                onOpenDetailed={(chartType) =>
+                  changeViewMode("detailed", `chart-${chartType}`)
+                }
+              />
+            )}
           </div>
         </main>
       </>
@@ -1014,6 +1042,8 @@ export default function App() {
           onRetryCandidates={loadCandidates}
           onRetryBuilds={loadBuilds}
         />
+
+        <RevisionsPanel />
 
         <RunsPanel
           timingRuns={timingRuns}

@@ -16,6 +16,9 @@ export default defineConfig({
       "/candidates": "http://127.0.0.1:8000",
       "/builds": "http://127.0.0.1:8000",
       "/sources": "http://127.0.0.1:8000",
+      "/revisions": "http://127.0.0.1:8000",
+      "/previews": "http://127.0.0.1:8000",
+      "/evaluations": "http://127.0.0.1:8000",
     },
   },
   test: {

@@ -400,3 +400,138 @@ export type SourceFileContent = {
   truncated: boolean;
   visibility: string;
 };
+
+export type RevisionChange = {
+  path: string;
+  change: string;
+  baseline_sha256: string | null;
+  new_sha256: string | null;
+  unified_diff?: string | null;
+};
+
+export type RevisionFile = {
+  path: string;
+  sha256: string;
+  size_bytes: number;
+  editable: boolean;
+};
+
+export type Revision = {
+  schema_version: string;
+  revision_id: string;
+  content_hash: string;
+  source_tree_hash: string;
+  impl_id: string;
+  baseline_impl_id: string;
+  component: string | null;
+  name: string | null;
+  language: string | null;
+  adapter_version: string | null;
+  visibility: Visibility | string;
+  baseline_visibility?: string;
+  baseline_source_tree_hash: string;
+  parent_revision_id: string | null;
+  created_at: string;
+  created_by: string;
+  source: string;
+  change_count: number;
+  changes: RevisionChange[];
+  file_count?: number;
+  files?: RevisionFile[];
+  diff?: RevisionChange[];
+  immutable: boolean;
+};
+
+export type Recipe = {
+  component: string;
+  shape_id: string;
+  dtype: string;
+  seed: number;
+  distribution: string;
+};
+
+export type SourcePreview = {
+  schema_version: string;
+  preview_id: string;
+  revision_id: string;
+  impl_id: string;
+  component: string;
+  visibility: string;
+  recipe: Recipe;
+  formal: boolean;
+  non_formal: boolean;
+  not_recorded: boolean;
+  recorded: boolean;
+  writes_formal_records: boolean;
+  status: "succeeded" | "failed" | "timeout" | "not_available" | string;
+  reason: string | null;
+  gate_status: string | null;
+  build_status: string | null;
+  metrics: {
+    median_ms: number | null;
+    p95_ms: number | null;
+    sample_count: number | null;
+    round_count: number | null;
+  } | null;
+  log_excerpt: string | null;
+  created_at: string;
+  requested_by: string;
+};
+
+export type EvaluationEvent = {
+  status: string;
+  at: string;
+  reason?: string;
+};
+
+export type HumanLabel = {
+  schema_version: string;
+  label_id: string;
+  evaluation_id: string;
+  revision_id: string | null;
+  run_id: string | null;
+  record_hash: string | null;
+  label: string;
+  label_display: string;
+  labeler: string;
+  reason: string;
+  created_at: string;
+  visibility: string;
+};
+
+export type Evaluation = {
+  schema_version: string;
+  evaluation_id: string;
+  revision_id: string;
+  impl_id: string | null;
+  baseline_impl_id?: string | null;
+  revision_content_hash?: string | null;
+  revision_source_tree_hash?: string | null;
+  parent_revision_id?: string | null;
+  component: string | null;
+  visibility: string;
+  recipe: Recipe;
+  approved_by: string;
+  requested_by: string;
+  approval_note?: string | null;
+  status: "pending" | "running" | "succeeded" | "failed" | string;
+  stage?: string | null;
+  reason?: string | null;
+  gate_status: string | null;
+  build_status?: string | null;
+  candidate_id?: string | null;
+  gate_decision_id?: string | null;
+  build_artifact_id?: string | null;
+  run_id: string | null;
+  record_hash: string | null;
+  metrics: SourcePreview["metrics"];
+  lineage?: Record<string, unknown> | null;
+  history: EvaluationEvent[];
+  created_at: string;
+  updated_at: string;
+  label: HumanLabel | null;
+  latest_label: HumanLabel | null;
+  label_display: string;
+  label_status: "labeled" | "pending" | string;
+  labels?: HumanLabel[];
+};

@@ -2652,7 +2652,8 @@ select {
   gap: 16px;
   align-items: start;
 }
-.simple-grid > .panel {
+.simple-grid > .panel,
+.simple-workspace-full > .panel {
   min-width: 0;
   margin: 0;
 }
@@ -2725,7 +2726,7 @@ select {
 }
 .source-editor {
   resize: vertical;
-  min-height: 360px;
+  min-height: 240px;
   white-space: pre;
 }
 .source-viewer {
@@ -2751,7 +2752,7 @@ select {
     grid-template-columns: minmax(0, 1fr);
   }
   .source-editor {
-    min-height: 280px;
+    min-height: 220px;
   }
 }
 @media (max-width: 640px) {
@@ -2989,6 +2990,44 @@ button {
   font-size: 0.74rem;
 }
 
+/* Simple single-workspace layout: full-width, one active view at a time */
+.simple-workspace-tabs {
+  display: flex;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.simple-workspace-tab {
+  border: 0;
+  border-radius: 8px;
+  padding: 7px 16px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.simple-workspace-tab:hover {
+  color: var(--text-strong);
+}
+.simple-workspace-tab[aria-selected="true"] {
+  background: var(--surface-2);
+  color: var(--text-strong);
+  box-shadow: var(--shadow);
+}
+.simple-workspace-full {
+  width: 100%;
+  min-width: 0;
+  display: block;
+}
+.simple-workspace-full > .panel {
+  width: 100%;
+}
+
 /* Simple dual-pane workspace */
 .simple-shell {
   display: flex;
@@ -3001,7 +3040,8 @@ button {
 .simple-grid {
   gap: 24px;
 }
-.simple-grid > .panel {
+.simple-grid > .panel,
+.simple-workspace-full > .panel {
   margin: 0;
   padding: 22px;
   border-radius: 18px;
@@ -3009,17 +3049,20 @@ button {
   box-shadow: var(--shadow);
   background: var(--surface);
 }
-.simple-grid .section-head {
+.simple-grid .section-head,
+.simple-workspace-full .section-head {
   align-items: center;
   margin-bottom: 18px;
 }
-.simple-grid .section-head h2 {
+.simple-grid .section-head h2,
+.simple-workspace-full .section-head h2 {
   margin: 0;
   font-size: 1.06rem;
   font-weight: 750;
   letter-spacing: -0.02em;
 }
-.simple-grid .section-head .note {
+.simple-grid .section-head .note,
+.simple-workspace-full .section-head .note {
   display: none;
 }
 
@@ -3162,7 +3205,7 @@ button {
   position: relative;
   display: block;
   width: 100%;
-  min-height: 420px;
+  min-height: 240px;
   margin: 0;
   padding: 14px 16px;
   border: 0;
@@ -3255,7 +3298,7 @@ button {
     gap: 18px;
   }
   .source-editor {
-    min-height: 320px;
+    min-height: 220px;
   }
 }
 @media (max-width: 640px) {
@@ -3265,7 +3308,8 @@ button {
   .simple-shell {
     gap: 16px;
   }
-  .simple-grid > .panel {
+  .simple-grid > .panel,
+.simple-workspace-full > .panel {
     padding: 16px;
     border-radius: 16px;
   }
@@ -3305,7 +3349,8 @@ button {
 }
 
 /* Refinements after visual review */
-.simple-grid .section-head {
+.simple-grid .section-head,
+.simple-workspace-full .section-head {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
@@ -3316,7 +3361,8 @@ button {
   .dashboard-toolbar .control-field:nth-child(2) {
     flex: 1 1 100%;
   }
-  .simple-grid .section-head {
+  .simple-grid .section-head,
+.simple-workspace-full .section-head {
     flex-direction: row;
   }
 }
@@ -3412,4 +3458,363 @@ svg .selectable.selected circle {
 .pareto-key-item.static:hover {
   border-color: var(--border);
   background: var(--surface);
+}
+
+/* Stage 16 revision / preview / evaluation / label flow (compact simple-mode drawer) */
+.revision-experiment {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  min-width: 0;
+}
+.experiment-summary {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.76rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.experiment-summary:hover,
+.experiment-summary:focus-visible {
+  border-color: var(--accent);
+  color: var(--text-strong);
+  outline: none;
+}
+.experiment-summary-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.experiment-summary-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.experiment-summary-action {
+  flex: none;
+  color: var(--accent);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.experiment-drawer {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.experiment-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.experiment-tab {
+  flex: 1 1 0;
+  border: 0;
+  border-radius: 7px;
+  padding: 6px 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.74rem;
+  cursor: pointer;
+}
+.experiment-tab:hover {
+  color: var(--text-strong);
+}
+.experiment-tab[aria-selected="true"] {
+  background: var(--surface-2);
+  color: var(--text-strong);
+  font-weight: 700;
+  box-shadow: var(--shadow);
+}
+.experiment-pane {
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.78rem;
+}
+.revision-head,
+.revision-subhead,
+.revision-result-row,
+.revision-save-row,
+.revision-eval-controls,
+.revision-recipe {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.revision-head h3 {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.revision-list,
+.revision-detail,
+.revision-preview,
+.revision-evaluation {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.revision-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.revision-item {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  padding: 5px 7px;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+.revision-item.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent, #2563eb) 8%, transparent);
+}
+.revision-meta-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.revision-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+}
+.revision-diff-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.revision-diff-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.revision-diff-text,
+.revision-log {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-strong);
+  font-size: 0.68rem;
+  line-height: 1.45;
+  overflow: auto;
+  max-height: 120px;
+  white-space: pre;
+}
+.revision-result {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 0;
+}
+.preview-result {
+  border-style: dashed;
+}
+.evaluation-list,
+.revision-panel-list,
+.revision-panel-evals {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.evaluation-label-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.label-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+  min-width: 0;
+}
+.experiment-pane .control-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.68rem;
+  min-width: 0;
+}
+.experiment-pane input,
+.experiment-pane select {
+  max-width: 100%;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: inherit;
+  font-size: 0.74rem;
+}
+.label-history {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  font-size: 0.68rem;
+  color: var(--muted);
+  width: 100%;
+}
+.revisions-panel .revision-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.revision-panel-eval {
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .experiment-pane .control-field,
+  .experiment-pane input {
+    width: 100%;
+  }
+  .revision-item,
+  .experiment-summary-text {
+    word-break: break-word;
+  }
+  .experiment-pane {
+    max-height: 280px;
+  }
+}
+
+/* Experiment drawer: aligned rows and long-running feedback */
+.experiment-form-row {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  width: 100%;
+}
+.experiment-form-row .control-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.experiment-form-row input,
+.experiment-form-row select {
+  width: 100%;
+  min-width: 0;
+}
+.experiment-form-row > button {
+  align-self: end;
+  white-space: nowrap;
+}
+.revision-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 0.8fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.revision-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.revision-subhead {
+  justify-content: space-between;
+}
+.experiment-progress {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent, #2563eb) 8%, transparent);
+  color: var(--text-strong);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+.experiment-spinner {
+  width: 12px;
+  height: 12px;
+  margin-top: 2px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: experiment-spin 0.8s linear infinite;
+  flex: none;
+}
+@keyframes experiment-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 720px) {
+  .experiment-form-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .experiment-form-row > button {
+    width: 100%;
+  }
+  .revision-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+.revision-eval-controls.experiment-form-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.label-form.experiment-form-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) auto;
+}
+@media (max-width: 720px) {
+  .revision-eval-controls.experiment-form-row,
+  .label-form.experiment-form-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
