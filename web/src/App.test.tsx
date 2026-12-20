@@ -190,6 +190,7 @@ const DEFAULT_PAYLOADS: Record<string, unknown> = {
   },
   "/environment": null,
   "/manifests": { manifests: [] },
+  "/sources": { sources: [] },
 };
 
 function stubFetch(payloads: Record<string, unknown>) {
@@ -211,7 +212,15 @@ function stubFetch(payloads: Record<string, unknown>) {
   return mock;
 }
 
-async function renderApp(): Promise<{ container: HTMLDivElement; root: ReturnType<typeof createRoot> }> {
+async function renderApp(
+  mode: "simple" | "detailed" = "detailed",
+): Promise<{ container: HTMLDivElement; root: ReturnType<typeof createRoot> }> {
+  try {
+    localStorage.setItem("wg-view-mode", mode);
+    window.history.replaceState({}, "", `/?mode=${mode}`);
+  } catch {
+    // ignore storage / history failures in jsdom
+  }
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -227,6 +236,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   try {
     localStorage.clear();
+    window.history.replaceState({}, "", "/");
     document.documentElement.removeAttribute("data-theme");
   } catch {
     // ignore storage cleanup in tests
@@ -1054,6 +1064,8 @@ describe("App", () => {
       return { ok: true, status: 200, json: async () => body } as Response;
     });
     vi.stubGlobal("fetch", mock);
+    localStorage.setItem("wg-view-mode", "detailed");
+    window.history.replaceState({}, "", "/?mode=detailed");
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);

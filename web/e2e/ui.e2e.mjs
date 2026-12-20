@@ -283,7 +283,7 @@ async function runMainFlow(browser) {
   });
   page.on("pageerror", (error) => pageErrors.push(String(error)));
 
-  await page.goto(uiBase, { waitUntil: "networkidle" });
+  await page.goto(`${uiBase}/?mode=detailed`, { waitUntil: "networkidle" });
   await page.getByTestId("coverage-panel").waitFor();
   await page.waitForFunction(
     () => {
@@ -616,7 +616,7 @@ async function runStateFlow(browser) {
       reducedMotion: "reduce",
     });
     await context.route(
-      /\/(runs|views|charts|diagnosis|candidates|builds|coverage|environment)(\?|$)/,
+      /\/(runs|views|charts|diagnosis|candidates|builds|coverage|environment|sources)(\?|$)/,
       async (route) => {
         const url = route.request().url();
         if (mode === "error" && url.includes("/runs")) {
@@ -738,7 +738,7 @@ async function runStateFlow(browser) {
       },
     );
     const page = await context.newPage();
-    await page.goto(uiBase, { waitUntil: "networkidle" });
+    await page.goto(`${uiBase}/?mode=detailed`, { waitUntil: "networkidle" });
     if (mode === "empty") {
       await page.getByTestId("app-empty").waitFor();
       assert(
@@ -797,7 +797,7 @@ async function runDiagnosisFlow(browser) {
     reducedMotion: "reduce",
   });
   const page = await context.newPage();
-  await page.goto(uiBase, { waitUntil: "networkidle" });
+  await page.goto(`${uiBase}/?mode=detailed`, { waitUntil: "networkidle" });
   await page.getByTestId("diagnosis-entry").first().waitFor({ timeout: 15000 });
   assert((await page.getByTestId("diagnosis-entry").count()) > 0, "expected real diagnosis entries");
   assert(
@@ -840,7 +840,7 @@ async function runPublicReportFlow(browser) {
     acceptDownloads: true,
   });
   const page = await context.newPage();
-  await page.goto(uiBase, { waitUntil: "networkidle" });
+  await page.goto(`${uiBase}/?mode=detailed`, { waitUntil: "networkidle" });
   await page.waitForFunction(
     () => {
       const chart = document.querySelector('[data-testid="chart-pareto"]');
@@ -933,6 +933,279 @@ async function runPublicReportFlow(browser) {
     `standalone public SVG axis style mismatch (${standaloneStyle.axis} vs ${pageSvgStyle.axis})`,
   );
   await svgPage.close();
+  await context.close();
+}
+
+async function runSimpleFlow(browser) {
+  await startApiForData(dataDir);
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    deviceScaleFactor: 1,
+    reducedMotion: "reduce",
+  });
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+  const page = await context.newPage();
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on("console", (message) => {
+    if (message.type() !== "error") return;
+    if (message.location()?.url?.includes("favicon.ico")) return;
+    consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => pageErrors.push(String(error)));
+
+  // Fresh context without URL mode / localStorage defaults to simple mode.
+  await page.goto(uiBase, { waitUntil: "networkidle" });
+  await page.getByTestId("simple-shell").waitFor({ timeout: 15000 });
+  await page.getByTestId("source-workbench").waitFor({ timeout: 15000 });
+  await page.getByTestId("simple-dashboard").waitFor({ timeout: 15000 });
+  await page.getByTestId("chart-pareto").waitFor({ timeout: 15000 });
+  assert(
+    (await page.getByTestId("mode-simple").getAttribute("aria-pressed")) === "true",
+    "simple mode is not the default",
+  );
+  for (const hidden of [
+    "export-report",
+    "summary-cards",
+    "app-watermark",
+    "app-environment",
+    "export-svg",
+    "chart-watermark",
+    "chart-watermark-details",
+  ]) {
+    assert(
+      (await page.getByTestId(hidden).count()) === 0,
+      `simple mode must hide ${hidden}`,
+    );
+  }
+  assert(
+    (await page.locator(".sticky-nav").count()) === 0,
+    "simple mode must hide sticky navigation",
+  );
+  assert(
+    (await page.locator('.hero-actions [data-testid="export-report"]').count()) === 0,
+    "simple header must not contain export-report",
+  );
+  assert(
+    (await page.locator("#coverage").count()) === 0 &&
+      (await page.locator("#candidates").count()) === 0 &&
+      (await page.locator("#runs").count()) === 0,
+    "simple mode must not render detailed panels",
+  );
+
+  // Local CUDA source draft editing stays browser-local and resets cleanly.
+  const implSelect = page.getByTestId("source-impl-select");
+  await implSelect.selectOption({ label: "local-cuda-example-silu" });
+  await page.getByTestId("source-editor").waitFor({ timeout: 10000 });
+  const editor = page.getByTestId("source-editor");
+  const baselineText = await editor.inputValue();
+  assert(baselineText.includes("silu_entry"), "local CUDA source did not load real source");
+  await page.getByTestId("source-highlight").waitFor({ timeout: 10000 });
+  assert(
+    (await page.locator('[data-testid="source-highlight"] .tok-keyword').count()) > 0,
+    "source editor syntax highlighting did not render tokens",
+  );
+  const editorMetrics = await page.evaluate(() => {
+    const editor = document.querySelector('[data-testid="source-editor"]');
+    const highlight = document.querySelector('[data-testid="source-highlight"]');
+    if (!editor || !highlight) return null;
+    const pick = (node) => {
+      const style = getComputedStyle(node);
+      return [
+        style.fontFamily,
+        style.fontSize,
+        style.lineHeight,
+        style.letterSpacing,
+        style.paddingTop,
+        style.paddingLeft,
+      ].join("|");
+    };
+    return { editor: pick(editor), highlight: pick(highlight) };
+  });
+  assert(
+    editorMetrics && editorMetrics.editor === editorMetrics.highlight,
+    `editor overlay metrics mismatch: ${JSON.stringify(editorMetrics)}`,
+  );
+  const draftText = `// stage15 e2e browser draft\n${baselineText}`;
+  await editor.fill(draftText);
+  await page.getByTestId("source-draft-dirty").waitFor();
+  assert(
+    ((await page.getByTestId("source-draft-dirty").textContent()) || "").includes("差异"),
+    "draft dirty notice missing",
+  );
+  const draftKeys = await page.evaluate(() =>
+    Object.keys(localStorage).filter((key) => key.startsWith("wg-source-draft:v1:")),
+  );
+  assert(draftKeys.length === 1, `expected one browser draft key, got ${draftKeys.length}`);
+  // Refresh keeps the browser draft and never writes source files.
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByTestId("source-workbench").waitFor({ timeout: 15000 });
+  await page.getByTestId("source-impl-select").selectOption({ label: "local-cuda-example-silu" });
+  await page.getByTestId("source-editor").waitFor({ timeout: 10000 });
+  assert(
+    (await page.getByTestId("source-editor").inputValue()).includes("stage15 e2e browser draft"),
+    "browser draft did not survive refresh",
+  );
+  assert(
+    !readFileSync(path.join(repoDir, "examples/local_cuda/silu.cu"), "utf-8").includes(
+      "stage15 e2e browser draft",
+    ),
+    "browser draft leaked into repository source",
+  );
+  await page.getByTestId("source-reset").click();
+  await page.getByTestId("source-draft-dirty").waitFor();
+  assert(
+    ((await page.getByTestId("source-draft-dirty").textContent()) || "").includes("一致"),
+    "reset did not clear draft",
+  );
+  const keysAfterReset = await page.evaluate(() =>
+    Object.keys(localStorage).filter((key) => key.startsWith("wg-source-draft:v1:")),
+  );
+  assert(keysAfterReset.length === 0, "reset did not remove browser draft key");
+
+  // Builtin source is read-only; select implementation if present.
+  const implLabels = await implSelect.locator("option").allTextContents();
+  const readOnlyLabel = implLabels.find((label) => label.includes("triton-silu"));
+  if (readOnlyLabel) {
+    await implSelect.selectOption({ label: readOnlyLabel });
+    await page.getByTestId("source-viewer").waitFor({ timeout: 10000 });
+    assert(
+      (await page.getByTestId("source-editor").count()) === 0,
+      "builtin source must not be editable",
+    );
+  }
+
+  // Single chart type switch keeps one chart visible.
+  const chartTypeSelect = page.getByTestId("simple-chart-type-select");
+  const chartTypeOptions = await chartTypeSelect
+    .locator("option")
+    .evaluateAll((options) => options.map((option) => option.value));
+  assert(
+    !chartTypeOptions.includes("lineage"),
+    "simple chart selector must not include lineage",
+  );
+  await chartTypeSelect.selectOption("heatmap");
+  await page.getByTestId("chart-heatmap").waitFor({ timeout: 10000 });
+  assert(
+    (await page.getByTestId("chart-pareto").count()) === 0,
+    "simple mode must show only one chart type at a time",
+  );
+  await chartTypeSelect.selectOption("comparison");
+  await page.getByTestId("chart-comparison").waitFor({ timeout: 10000 });
+  assert(
+    (await page.getByTestId("chart-heatmap").count()) === 0,
+    "previous chart type still visible after switch",
+  );
+  const comparisonBar = page
+    .locator('[data-testid="chart-comparison"] svg .selectable .bar')
+    .first();
+  if ((await comparisonBar.count()) > 0) {
+    await comparisonBar.click();
+    await page.getByTestId("comparison-selection").waitFor({ timeout: 10000 });
+    assert(
+      (await page.locator(".comparison-row-highlight").count()) === 1,
+      "comparison selected row highlight missing",
+    );
+    assert(
+      (await page.locator('[data-testid="comparison-selection"] .chip-link').count()) === 0,
+      "simple selection must not show dead detailed links",
+    );
+    assert(
+      !((await page.getByTestId("comparison-selection").textContent()) || "").includes("可见性"),
+      "simple selection should omit verbose manifest/visibility rows",
+    );
+    const selectedBarStroke = await page.evaluate(() => {
+      const bar = document.querySelector(
+        '[data-testid="chart-comparison"] svg .selectable.selected .bar',
+      );
+      return bar ? getComputedStyle(bar).strokeWidth : null;
+    });
+    assert(selectedBarStroke && selectedBarStroke !== "0px", "selected bar border missing");
+  }
+  // Return to default Pareto for default-state simple baselines.
+  await chartTypeSelect.selectOption("pareto");
+  await page.getByTestId("chart-pareto").waitFor({ timeout: 10000 });
+
+  // Default light/dark desktop simple screenshots.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await clickThemeUntil(page, "light");
+  await capture(page, "simple-desktop-light.png", { fullPage: false });
+  await clickThemeUntil(page, "dark");
+  await capture(page, "simple-desktop-dark.png", { fullPage: false });
+  await clickThemeUntil(page, "light");
+
+  // Jump to detailed keeps component/dtype/chart anchor and mode persistence.
+  await page.getByTestId("open-detailed").click();
+  await page.getByTestId("export-report").waitFor({ timeout: 10000 });
+  await page.waitForTimeout(200);
+  assert(
+    (await page.evaluate(() => window.location.search)).includes("mode=detailed"),
+    "open detailed did not set URL mode=detailed",
+  );
+  assert(
+    (await page.evaluate(() => localStorage.getItem("wg-view-mode"))) === "detailed",
+    "open detailed did not persist mode",
+  );
+  assert(
+    (await page.locator('.hero-actions [data-testid="export-report"]').count()) === 0,
+    "detailed header must not contain export-report after moving it",
+  );
+  assert(
+    (await page.locator('#charts [data-testid="export-report"]').count()) === 1,
+    "export-report should live in the detailed charts section",
+  );
+  const detailHash = await page.evaluate(() => window.location.hash || "");
+  const detailScroll = await page.evaluate(() => {
+    const anchor = document.getElementById("chart-pareto");
+    if (!anchor) return null;
+    const box = anchor.getBoundingClientRect();
+    return { top: box.top, bottom: box.bottom };
+  });
+  assert(detailScroll, "detailed mode missing chart-pareto anchor");
+  assert(detailScroll.bottom > 0, "detailed chart anchor is not reachable");
+  assert(
+    detailHash === "" || detailHash === "#main-content",
+    `unexpected hash after detailed jump: ${detailHash}`,
+  );
+  // Switch back to simple with header toggle.
+  await page.getByTestId("mode-simple").click();
+  await page.getByTestId("simple-shell").waitFor({ timeout: 10000 });
+  assert(
+    (await page.evaluate(() => localStorage.getItem("wg-view-mode"))) === "simple",
+    "mode toggle did not persist simple mode",
+  );
+
+  // Mobile stacked layout without horizontal overflow.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByTestId("source-editor").waitFor({ timeout: 10000 });
+  await waitForSettled(page);
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const mobileOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1,
+  );
+  assert(!mobileOverflow, "simple mobile layout has horizontal overflow");
+  const stacked = await page.evaluate(() => {
+    const source = document.querySelector('[data-testid="source-workbench"]');
+    const dashboard = document.querySelector('[data-testid="simple-dashboard"]');
+    if (!source || !dashboard) return null;
+    const sourceBox = source.getBoundingClientRect();
+    const dashboardBox = dashboard.getBoundingClientRect();
+    return { sourceBottom: sourceBox.bottom, dashboardTop: dashboardBox.top };
+  });
+  assert(
+    stacked && stacked.dashboardTop >= stacked.sourceBottom - 1,
+    "simple mobile layout does not stack source above dashboard",
+  );
+  await page.waitForTimeout(250);
+  await capture(page, "simple-mobile-light.png", { fullPage: true });
+  await clickThemeUntil(page, "dark");
+  await page.waitForTimeout(350);
+  await capture(page, "simple-mobile-dark.png", { fullPage: true });
+  await clickThemeUntil(page, "light");
+
+  assert(consoleErrors.length === 0, `simple console errors: ${consoleErrors.join(" | ")}`);
+  assert(pageErrors.length === 0, `simple page errors: ${pageErrors.join(" | ")}`);
   await context.close();
 }
 
@@ -1061,6 +1334,7 @@ async function main() {
     await runStateFlow(browser);
     await runDiagnosisFlow(browser);
     await runPublicReportFlow(browser);
+    await runSimpleFlow(browser);
     const compared = await checkVisualRegression(browser);
     const summary = {
       generated_at: new Date().toISOString(),
