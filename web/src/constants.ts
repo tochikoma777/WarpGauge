@@ -39,6 +39,14 @@ export const CHART_TYPE_LABELS: Record<string, string> = {
   roofline: "Roofline / SOL",
 };
 
+export const SIMPLE_CHART_TYPE_LABELS: Record<string, string> = {
+  pareto: "Pareto 前沿 · 速度与正确性",
+  comparison: "实现对比 · 延迟分布",
+  heatmap: "Shape × Dtype 热力图",
+  stability: "趋势稳定性",
+  roofline: "Roofline 性能上限",
+};
+
 export function componentLabel(component: string): string {
   return COMPONENT_LABELS[component] ?? component;
 }

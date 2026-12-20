@@ -23,6 +23,8 @@ export default function ChartsPanel({
   onSelectDtype,
   diagnosedRunIds,
   highlightLineageRunId,
+  onExportReport,
+  reportStatus,
 }: {
   component: string;
   charts: ChartSpec<unknown>[];
@@ -36,6 +38,8 @@ export default function ChartsPanel({
   onSelectDtype?: (dtype: string | null) => void;
   diagnosedRunIds?: ReadonlySet<string>;
   highlightLineageRunId?: string | null;
+  onExportReport?: () => void;
+  reportStatus?: string | null;
 }) {
   const scope = dtypeScopeOf(charts);
   const dtypes =
@@ -52,9 +56,31 @@ export default function ChartsPanel({
             图表从 RunRecord / ViewMetric 派生，不落盘、不改写原始记录；失败点与未获得到位可见。
           </p>
         </div>
-        <span className="section-chip">
-          {loading ? "加载中…" : `${charts.length} 张图`}
-        </span>
+        <div className="section-actions">
+          {reportStatus ? (
+            <span
+              className="report-status"
+              role="status"
+              aria-live="polite"
+              data-testid="report-status"
+            >
+              {reportStatus}
+            </span>
+          ) : null}
+          {onExportReport ? (
+            <button
+              type="button"
+              className="primary-button compact-button"
+              data-testid="export-report"
+              onClick={onExportReport}
+            >
+              导出公开报告
+            </button>
+          ) : null}
+          <span className="section-chip">
+            {loading ? "加载中…" : `${charts.length} 张图`}
+          </span>
+        </div>
       </div>
       {dtypes.length > 0 ? (
         <div className="dtype-toolbar" data-testid="dtype-toolbar">

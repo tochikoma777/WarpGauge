@@ -15,6 +15,7 @@ export default defineConfig({
       "/diagnosis": "http://127.0.0.1:8000",
       "/candidates": "http://127.0.0.1:8000",
       "/builds": "http://127.0.0.1:8000",
+      "/sources": "http://127.0.0.1:8000",
     },
   },
   test: {

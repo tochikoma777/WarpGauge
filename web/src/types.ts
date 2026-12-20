@@ -363,3 +363,40 @@ export type ManifestRecord = {
   impl_id: string;
   manifest: ImplementationManifest;
 };
+
+export type SourceFileEntry = {
+  path: string;
+  size_bytes: number;
+  language: string;
+  editable: boolean;
+  sha256?: string | null;
+};
+
+export type SourceEntry = {
+  impl_id: string;
+  name: string | null;
+  component: string | null;
+  language: string | null;
+  adapter_version: string | null;
+  visibility: Visibility | string;
+  source_kind: "builtin" | "local_cuda" | "external" | string;
+  available: boolean;
+  reason: string | null;
+  editable: boolean;
+  files: SourceFileEntry[];
+  truncated: boolean;
+};
+
+export type SourceFileContent = {
+  impl_id: string;
+  path: string;
+  language: string;
+  editable: boolean;
+  available: boolean;
+  reason: string | null;
+  content: string | null;
+  sha256: string | null;
+  size_bytes: number;
+  truncated: boolean;
+  visibility: string;
+};

@@ -9,6 +9,8 @@ import ChartsPanel from "./panels/ChartsPanel";
 import DiagnosisPanel from "./panels/DiagnosisPanel";
 import RunsPanel from "./panels/RunsPanel";
 import { buildReportHtml, downloadHtml } from "./report";
+import SimpleDashboard from "./SimpleDashboard";
+import SourceWorkbench from "./SourceWorkbench";
 import type {
   BuildArtifact,
   Candidate,
@@ -33,6 +35,10 @@ type DataKey =
   | "manifests";
 
 type ThemeMode = "auto" | "light" | "dark";
+
+type ViewMode = "simple" | "detailed";
+
+const VIEW_MODE_STORAGE_KEY = "wg-view-mode";
 
 const EMPTY_COVERAGE: CoverageData = {
   component_count: 0,
@@ -60,6 +66,81 @@ const NAV_ITEMS = [
   { id: "candidates", label: "候选与构建" },
   { id: "runs", label: "运行记录" },
 ];
+
+function initialViewMode(): ViewMode {
+  if (typeof window !== "undefined") {
+    try {
+      const param = new URLSearchParams(window.location.search).get("mode");
+      if (param === "simple" || param === "detailed") return param;
+    } catch {
+      // ignore malformed URL in test contexts
+    }
+  }
+  try {
+    const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+    if (saved === "simple" || saved === "detailed") return saved;
+  } catch {
+    // localStorage may be unavailable
+  }
+  return "simple";
+}
+
+function persistViewMode(mode: ViewMode): void {
+  try {
+    localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+  } catch {
+    // localStorage may be unavailable
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("mode", mode);
+      window.history.replaceState(
+        {},
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    } catch {
+      // history may be unavailable
+    }
+  }
+}
+
+function ModeToggle({
+  mode,
+  onChange,
+}: {
+  mode: ViewMode;
+  onChange: (mode: ViewMode) => void;
+}) {
+  return (
+    <div
+      className="mode-toggle"
+      role="group"
+      aria-label="界面模式"
+      data-testid="view-mode-toggle"
+    >
+      <button
+        type="button"
+        className={`segmented-button${mode === "simple" ? " active" : ""}`}
+        data-testid="mode-simple"
+        aria-pressed={mode === "simple"}
+        onClick={() => onChange("simple")}
+      >
+        简洁版
+      </button>
+      <button
+        type="button"
+        className={`segmented-button${mode === "detailed" ? " active" : ""}`}
+        data-testid="mode-detailed"
+        aria-pressed={mode === "detailed"}
+        onClick={() => onChange("detailed")}
+      >
+        详细版
+      </button>
+    </div>
+  );
+}
 
 function preferredTheme(mode: ThemeMode): "light" | "dark" {
   if (mode === "light" || mode === "dark") return mode;
@@ -101,6 +182,8 @@ export default function App() {
   const [componentNotice, setComponentNotice] = useState<string | null>(null);
   const [reportStatus, setReportStatus] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState("coverage");
+  const [viewMode, setViewMode] = useState<ViewMode>(() => initialViewMode());
+  const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => {
     try {
       const saved = localStorage.getItem("wg-theme");
@@ -139,6 +222,27 @@ export default function App() {
     }
     return cleanup;
   }, [theme]);
+
+  useEffect(() => {
+    if (viewMode !== "detailed" || !pendingScrollId) return;
+    const timer = window.setTimeout(() => {
+      const target = document.getElementById(pendingScrollId);
+      if (target && typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({
+          behavior: reducedMotion() ? "auto" : "smooth",
+          block: "start",
+        });
+      }
+      setPendingScrollId(null);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [pendingScrollId, viewMode]);
+
+  const changeViewMode = (next: ViewMode, scrollId?: string) => {
+    setViewMode(next);
+    persistViewMode(next);
+    if (scrollId) setPendingScrollId(scrollId);
+  };
 
   const setSectionError = (key: DataKey, value: string | null) => {
     setErrors((previous) => ({ ...previous, [key]: value }));
@@ -587,12 +691,104 @@ export default function App() {
     return true;
   });
 
+  if (viewMode === "simple") {
+    return (
+      <>
+        <a className="skip-link" href="#main-content">
+          跳到主要内容
+        </a>
+        <main
+          id="main-content"
+          className="app-shell simple-shell"
+          data-testid="simple-shell"
+          data-view-mode="simple"
+        >
+          <header className="hero compact-hero simple-hero">
+            <div className="hero-top">
+              <div className="brand">
+                <span className="brand-mark" aria-hidden="true">
+                  WG
+                </span>
+                <div>
+                  <p className="eyebrow">A Trustworthy LLM Kernel Lab</p>
+                  <h1>WarpGauge · {componentLabel(component)}</h1>
+                </div>
+              </div>
+              <div className="hero-actions">
+                <label className="component-picker">
+                  <span className="picker-label">组件</span>
+                  <select
+                    data-testid="component-select"
+                    value={component}
+                    onChange={(event) => selectComponent(event.target.value)}
+                  >
+                    {components.map((item) => (
+                      <option key={item} value={item}>
+                        {componentLabel(item)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <ModeToggle mode={viewMode} onChange={changeViewMode} />
+                <button
+                  type="button"
+                  className="ghost-button"
+                  data-testid="theme-toggle"
+                  aria-label={`切换主题，当前${themeLabel}`}
+                  onClick={() =>
+                    setTheme(theme === "auto" ? "light" : theme === "light" ? "dark" : "auto")
+                  }
+                  title="点击切换主题：自动 → 浅色 → 深色 → 自动"
+                >
+                  切换主题：{themeLabel}
+                </button>
+              </div>
+            </div>
+          </header>
+          {errors.runs ? (
+            <div className="banner error" role="alert" data-testid="simple-runs-error">
+              读取失败：{errors.runs}{" "}
+              <button
+                type="button"
+                className="link-button"
+                data-testid="retry-simple-runs"
+                onClick={loadRuns}
+              >
+                重试
+              </button>
+            </div>
+          ) : null}
+          <div className="simple-grid">
+            <SourceWorkbench component={component} />
+            <SimpleDashboard
+              component={component}
+              charts={charts}
+              loading={loading.charts}
+              error={errors.charts ?? null}
+              onRetry={() => setChartsReload((value) => value + 1)}
+              onSelectRun={focusRunDiagnosis}
+              manifests={manifestById}
+              availableDtypes={availableDtypes}
+              selectedDtype={chartDtype ?? availableDtypes[0] ?? null}
+              onSelectDtype={setChartDtype}
+              diagnosedRunIds={diagnosedRunIds}
+              highlightLineageRunId={highlightLineageRunId}
+              onOpenDetailed={(chartType) =>
+                changeViewMode("detailed", `chart-${chartType}`)
+              }
+            />
+          </div>
+        </main>
+      </>
+    );
+  }
+
   return (
     <>
       <a className="skip-link" href="#main-content">
         跳到主要内容
       </a>
-      <main id="main-content" className="app-shell">
+      <main id="main-content" className="app-shell" data-view-mode="detailed">
         <header className="hero compact-hero">
           <div className="hero-top">
             <div className="brand">
@@ -619,14 +815,7 @@ export default function App() {
                   ))}
                 </select>
               </label>
-              <button
-                type="button"
-                className="primary-button"
-                data-testid="export-report"
-                onClick={exportReport}
-              >
-                导出公开报告
-              </button>
+              <ModeToggle mode={viewMode} onChange={changeViewMode} />
               <button
                 type="button"
                 className="ghost-button"
@@ -674,16 +863,6 @@ export default function App() {
             >
               {componentNotice ?? ""}
             </span>
-            {reportStatus ? (
-              <span
-                className="report-status"
-                role="status"
-                aria-live="polite"
-                data-testid="report-status"
-              >
-                {reportStatus}
-              </span>
-            ) : null}
           </div>
           <div className="stat-row" data-testid="summary-cards">
             <div className="stat-card">
@@ -806,6 +985,8 @@ export default function App() {
             onSelectDtype={setChartDtype}
             diagnosedRunIds={diagnosedRunIds}
             highlightLineageRunId={highlightLineageRunId}
+            onExportReport={exportReport}
+            reportStatus={reportStatus}
           />
         ) : null}
 

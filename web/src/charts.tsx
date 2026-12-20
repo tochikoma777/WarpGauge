@@ -100,6 +100,15 @@ function keySelect(event: { key: string }): boolean {
   return event.key === "Enter" || event.key === " ";
 }
 
+const SIMPLE_SELECTION_HIDDEN_LABELS = new Set([
+  "可见性",
+  "实现 ID",
+  "manifest 名称",
+  "语言 / 许可证",
+  "来源",
+  "adapter / manifest",
+]);
+
 function ChartSelection({
   title,
   items,
@@ -108,6 +117,7 @@ function ChartSelection({
   onSelectRun,
   runId,
   testId,
+  minimal = false,
 }: {
   title: string;
   items: Array<[string, string]>;
@@ -116,38 +126,44 @@ function ChartSelection({
   onSelectRun?: (runId: string) => void;
   runId?: string;
   testId: string;
+  minimal?: boolean;
 }) {
+  const visibleItems = minimal
+    ? items.filter(([label]) => !SIMPLE_SELECTION_HIDDEN_LABELS.has(label))
+    : items;
   return (
-    <div className="chart-selection" data-testid={testId}>
+    <div className={`chart-selection${minimal ? " minimal" : ""}`} data-testid={testId}>
       <strong>{title}</strong>
       <dl className="selection-grid">
-        {items.map(([label, value]) => (
+        {visibleItems.map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>
             <dd>{value}</dd>
           </div>
         ))}
       </dl>
-      {sourceHashes && sourceHashes.length > 0 ? (
+      {!minimal && sourceHashes && sourceHashes.length > 0 ? (
         <p className="sub mono">来源记录：{sourceHashes.map(shortHash).join(", ")}</p>
       ) : null}
-      <div className="selection-actions">
-        {runId && onSelectRun ? (
-          <button
-            type="button"
-            className="link-button"
-            data-testid="selection-diagnosis"
-            onClick={() => onSelectRun(runId)}
-          >
-            定位诊断
-          </button>
-        ) : null}
-        {links.map(([href, label]) => (
-          <a key={href} href={href} className="chip-link">
-            {label}
-          </a>
-        ))}
-      </div>
+      {minimal ? null : (
+        <div className="selection-actions">
+          {runId && onSelectRun ? (
+            <button
+              type="button"
+              className="link-button"
+              data-testid="selection-diagnosis"
+              onClick={() => onSelectRun(runId)}
+            >
+              定位诊断
+            </button>
+          ) : null}
+          {links.map(([href, label]) => (
+            <a key={href} href={href} className="chip-link">
+              {label}
+            </a>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -232,6 +248,7 @@ type ChartCardProps = {
   children: ReactNode;
   dataTable?: ReactNode;
   onSelectRun?: (runId: string) => void;
+  minimal?: boolean;
 };
 
 function ChartCard({
@@ -241,6 +258,7 @@ function ChartCard({
   children,
   dataTable,
   onSelectRun,
+  minimal = false,
 }: ChartCardProps) {
   const [exportBlocked, setExportBlocked] = useState<string | null>(null);
   useEffect(() => {
@@ -257,31 +275,38 @@ function ChartCard({
       <header>
         <div>
           <h3>{chart.title}</h3>
-          <p className="question">{chart.question}</p>
+          {minimal ? null : <p className="question">{chart.question}</p>}
         </div>
         <span className={`badge ${chart.status}`}>{chart.status}</span>
       </header>
-      <p className="watermark chart-conditions" data-testid="chart-watermark">
-        <span className="meta-label">图表水印</span>
-        {formatChartConditions(chart.watermark)}
-      </p>
-      <details className="watermark-details" data-testid="chart-watermark-details">
-        <summary>完整水印（环境 / env_id / 协议 / 条件）</summary>
-        <p className="sub">{formatWatermark(chart.watermark)}</p>
-      </details>
+      {minimal ? null : (
+        <>
+          <p className="watermark chart-conditions" data-testid="chart-watermark">
+            <span className="meta-label">图表水印</span>
+            {formatChartConditions(chart.watermark)}
+          </p>
+          <details className="watermark-details" data-testid="chart-watermark-details">
+            <summary>完整水印（环境 / env_id / 协议 / 条件）</summary>
+            <p className="sub">{formatWatermark(chart.watermark)}</p>
+          </details>
+        </>
+      )}
       {chart.status !== "available" ? (
         <p className="chart-state" data-testid="chart-state">
           {chart.status}: {chart.reason}
         </p>
       ) : null}
       <div className="chart-body">{children}</div>
-      {dataTable ? (
+      {!minimal && dataTable ? (
         <details className="chart-data-table" data-testid={`chart-table-${chart.chart_type}`}>
           <summary>查看数据表（可访问文本替代）</summary>
           {dataTable}
         </details>
       ) : null}
-      <FailureList points={chart.failure_points} onSelectRun={onSelectRun} />
+      {minimal ? null : (
+        <FailureList points={chart.failure_points} onSelectRun={onSelectRun} />
+      )}
+      {minimal ? null : (
       <footer>
         <button
           type="button"
@@ -309,6 +334,7 @@ function ChartCard({
           </p>
         ) : null}
       </footer>
+      )}
     </article>
   );
 }
@@ -329,7 +355,9 @@ export function ParetoChart({
   chart,
   onSelectRun,
   manifests,
+  minimal = false,
 }: {
+  minimal?: boolean;
   chart: ChartSpec<ParetoData>;
   onSelectRun?: (runId: string) => void;
   manifests?: Map<string, ImplementationManifest>;
@@ -440,6 +468,7 @@ export function ParetoChart({
       chart={chart}
       svgRef={svgRef}
       exportName={`pareto-${chart.chart_id.slice(0, 8)}`}
+      minimal={minimal}
       onSelectRun={onSelectRun}
       dataTable={
         <ChartTable
@@ -458,9 +487,9 @@ export function ParetoChart({
       }
     >
       <p className="chart-legend" data-testid="pareto-legend">
-        <span><i className="legend-dot point-good" />通过正确性</span>
-        <span><i className="legend-dot point-bad" />未通过</span>
-        <span>点击圆点查看记录与失败率</span>
+        <span><i className="legend-dot point-good" />{minimal ? "通过" : "通过正确性"}</span>
+        <span><i className="legend-dot point-bad" />{minimal ? "未通过" : "未通过"}</span>
+        {minimal ? null : <span>点击圆点查看记录与失败率</span>}
       </p>
       <div className="pareto-zoom" data-testid="pareto-zoom" role="group" aria-label="Pareto 横轴缩放">
         <button
@@ -671,20 +700,32 @@ export function ParetoChart({
         </svg>
       </div>
       <ol className="pareto-key" data-testid="pareto-key" aria-label="Pareto 点编号对应实现">
-        {points.map((point, index) => (
-          <li key={point.impl_id}>
-            <button
-              type="button"
-              className={`pareto-key-item${selectedId === point.impl_id ? " selected" : ""}`}
-              data-testid={`pareto-key-${point.impl_id}`}
-              onClick={() => selectPoint(point)}
-            >
-              <span className="pareto-key-index">{index + 1}</span>
-              <span>{pointLabelText(point)}</span>
-              <span className="sub">{formatMs(point.median_ms)}</span>
-            </button>
-          </li>
-        ))}
+        {points.map((point, index) =>
+          minimal ? (
+            <li key={point.impl_id}>
+              <span
+                className={`pareto-key-item static${selectedId === point.impl_id ? " selected" : ""}`}
+              >
+                <span className="pareto-key-index">{index + 1}</span>
+                <span>{pointLabelText(point)}</span>
+                <span className="sub">{formatMs(point.median_ms)}</span>
+              </span>
+            </li>
+          ) : (
+            <li key={point.impl_id}>
+              <button
+                type="button"
+                className={`pareto-key-item${selectedId === point.impl_id ? " selected" : ""}`}
+                data-testid={`pareto-key-${point.impl_id}`}
+                onClick={() => selectPoint(point)}
+              >
+                <span className="pareto-key-index">{index + 1}</span>
+                <span>{pointLabelText(point)}</span>
+                <span className="sub">{formatMs(point.median_ms)}</span>
+              </button>
+            </li>
+          ),
+        )}
       </ol>
       {selected ? (
         <ChartSelection
@@ -702,11 +743,14 @@ export function ParetoChart({
           links={retestLinksFor("pareto")}
           onSelectRun={onSelectRun}
           testId="pareto-selection"
+          minimal={minimal}
         />
       ) : null}
+      {minimal ? null : (
       <p className="note">
         只画通过正确性门禁的实现；失败记录在卡片底部保留，不进入延迟比较。圆点内编号对应下方可点击列表（同 adapter 多点附加 impl_id 短后缀）；同一正确性行内拥挤的点做轻微纵向错位并用细线回指原行。支持横轴放大 / 缩小 / 左右平移（放大以选中点或当前范围中心为中心），缩放后范围与刻度实时更新。
       </p>
+      )}
     </ChartCard>
   );
 }
@@ -715,7 +759,9 @@ export function ComparisonChart({
   chart,
   onSelectRun,
   manifests,
+  minimal = false,
 }: {
+  minimal?: boolean;
   chart: ChartSpec<ComparisonData>;
   onSelectRun?: (runId: string) => void;
   manifests?: Map<string, ImplementationManifest>;
@@ -731,8 +777,8 @@ export function ComparisonChart({
   const selected = series.find((item) => item.impl_id === selectedId) ?? null;
   const narrow = width < 480;
   const left = narrow ? Math.max(84, Math.min(116, width * 0.34)) : 150;
-  const right = narrow ? 12 : 112;
-  const rowHeight = narrow ? 56 : 48;
+  const right = narrow ? 64 : 124;
+  const rowHeight = narrow ? 58 : 52;
   const height = Math.max(170, 36 + series.length * rowHeight);
   const plotWidth = Math.max(48, width - left - right);
   const max =
@@ -750,6 +796,7 @@ export function ComparisonChart({
       chart={chart}
       svgRef={svgRef}
       exportName={`comparison-${chart.chart_id.slice(0, 8)}`}
+      minimal={minimal}
       onSelectRun={onSelectRun}
       dataTable={
         <ChartTable
@@ -771,9 +818,9 @@ export function ComparisonChart({
       }
     >
       <p className="chart-legend" data-testid="comparison-legend">
-        <span><i className="legend-bar" />中位延迟（蓝条，从 0 起）</span>
-        <span><i className="legend-ci" />95% CI 误差棒（与蓝条中心对齐）</span>
-        <span>按中位延迟升序；缺失 CI 留空不估算</span>
+        <span><i className="legend-bar" />{minimal ? "中位延迟" : "中位延迟（从 0 起）"}</span>
+        <span><i className="legend-ci" />{minimal ? "95% CI" : "95% CI 误差棒（与蓝条中心对齐）"}</span>
+        {minimal ? null : <span>按中位延迟升序；缺失 CI 留空不估算</span>}
       </p>
       <div className="chart-svg-wrap" ref={wrapRef}>
         <svg
@@ -820,16 +867,17 @@ export function ComparisonChart({
             const barCenterY = barY + barHeight / 2;
             const ciText = formatCi(item.confidence_interval);
             const barLabel = formatMs(median);
+            const labelGap = 10;
+            const overflowLabel =
+              median !== null &&
+              x(median) + labelGap + estimateTextWidth(barLabel) > width - right;
             const barLabelX =
               median === null
-                ? left + 6
-                : x(median) + 6 + estimateTextWidth(barLabel) > width - right - 2
-                  ? Math.max(left + 4, x(median) - 6)
-                  : x(median) + 6;
-            const barLabelAnchor =
-              median !== null && x(median) + 6 + estimateTextWidth(barLabel) > width - right - 2
-                ? "end"
-                : "start";
+                ? left + 8
+                : overflowLabel
+                  ? Math.max(left + 6, x(median) - labelGap)
+                  : x(median) + labelGap;
+            const barLabelAnchor = overflowLabel ? "end" : "start";
             return (
               <g
                 key={item.impl_id}
@@ -852,10 +900,20 @@ export function ComparisonChart({
                   {item.status}
                   {item.reason ? `: ${item.reason}` : ""}
                 </title>
-                <text x={12} y={top + 12} className="point-label">
+                {selectedId === item.impl_id ? (
+                  <rect
+                    className="comparison-row-highlight"
+                    x={4}
+                    y={top - 5}
+                    width={Math.max(20, width - 8)}
+                    height={rowHeight - 4}
+                    rx={10}
+                  />
+                ) : null}
+                <text x={12} y={top + 14} className="point-label">
                   {displayLabel}
                 </text>
-                <text x={12} y={top + 26} className="tick">
+                <text x={12} y={top + 28} className="tick">
                   {shortHash(item.impl_id)}
                 </text>
                 {median !== null ? (
@@ -865,11 +923,12 @@ export function ComparisonChart({
                       y={barY}
                       width={Math.max(1, x(median) - left)}
                       height={barHeight}
+                      rx={4}
                       className="bar"
                     />
                     <text
                       x={barLabelX}
-                      y={narrow ? barY + 12 : barY - 4}
+                      y={narrow ? barY + barHeight / 2 + 4 : barY - 8}
                       textAnchor={barLabelAnchor}
                       className="point-label bar-label"
                     >
@@ -943,11 +1002,14 @@ export function ComparisonChart({
           links={retestLinksFor("comparison")}
           onSelectRun={onSelectRun}
           testId="comparison-selection"
+          minimal={minimal}
         />
       ) : null}
+      {minimal ? null : (
       <p className="note">
         条形从 0 起不截断坐标轴；误差棒为 95% CI 并与蓝条中心对齐；缺失 CI 留空，不用估算补齐。长名称截断并在详情/数据表保留完整值。
       </p>
+      )}
     </ChartCard>
   );
 }
@@ -956,7 +1018,9 @@ export function HeatmapChart({
   chart,
   onSelectRun,
   manifests,
+  minimal = false,
 }: {
+  minimal?: boolean;
   chart: ChartSpec<HeatmapData>;
   onSelectRun?: (runId: string) => void;
   manifests?: Map<string, ImplementationManifest>;
@@ -1000,6 +1064,7 @@ export function HeatmapChart({
       chart={chart}
       svgRef={svgRef}
       exportName={`heatmap-${chart.chart_id.slice(0, 8)}`}
+      minimal={minimal}
       onSelectRun={onSelectRun}
       dataTable={
         <ChartTable
@@ -1042,29 +1107,45 @@ export function HeatmapChart({
             })}
           </select>
         </label>
-        <span className="note" data-testid="heatmap-impl-note">
-          按实现拆分展示（同一 shape × dtype 不混算不同实现）；当前 {activeAdapter ?? "unknown"} ·{" "}
-          {manifestSummary(manifests?.get(activeImpl ?? ""), activeImpl ?? undefined).name}
-        </span>
+        {minimal ? null : (
+          <span className="note" data-testid="heatmap-impl-note">
+            按实现拆分展示（同一 shape × dtype 不混算不同实现）；当前 {activeAdapter ?? "unknown"} ·{" "}
+            {manifestSummary(manifests?.get(activeImpl ?? ""), activeImpl ?? undefined).name}
+          </span>
+        )}
       </div>
-      <div className="heat-legend" data-testid="heat-legend">
-        <span>色阶（ms；相对当前实现最大中位延迟）：</span>
+      <div className={`heat-legend${minimal ? " compact" : ""}`} data-testid="heat-legend">
+        {minimal ? null : <span>色阶（ms；相对当前实现最大中位延迟）：</span>}
         {[0, 1, 2, 3, 4].map((level) => (
           <span key={level} className="heat-legend-item">
             <i className={`heat-swatch heat-${level}`} />
-            {level === 0 ? "低" : level === 4 ? "高" : ""}
+            {level === 0 && !minimal ? "低" : level === 4 && !minimal ? "高" : ""}
           </span>
         ))}
-        <span className="heat-legend-item">
-          <i className="heat-swatch heat-failed" />failed
+        <span
+          className="heat-legend-item"
+          title={minimal ? "failed：失败单元格" : undefined}
+          aria-label={minimal ? "failed：失败单元格" : undefined}
+        >
+          <i className="heat-swatch heat-failed" />
+          {minimal ? null : "failed"}
         </span>
-        <span className="heat-legend-item">
-          <i className="heat-swatch heat-missing" />missing / not_available
+        <span
+          className="heat-legend-item"
+          title={minimal ? "missing / not_available：无可用数据" : undefined}
+          aria-label={minimal ? "missing / not_available：无可用数据" : undefined}
+        >
+          <i className="heat-swatch heat-missing" />
+          {minimal ? null : "missing / not_available"}
         </span>
       </div>
       {shape_definitions && Object.keys(shape_definitions).length > 0 ? (
         <details className="shape-definitions" data-testid="shape-definitions">
-          <summary>shape 定义说明（{Object.keys(shape_definitions).length} 个）</summary>
+          <summary>
+            {minimal
+              ? `Shape 数值（${Object.keys(shape_definitions).length}）`
+              : `shape 定义说明（${Object.keys(shape_definitions).length} 个）`}
+          </summary>
           <dl className="build-meta">
             {Object.entries(shape_definitions).map(([shapeId, definition]) => (
               <div key={shapeId}>
@@ -1082,7 +1163,7 @@ export function HeatmapChart({
         role={needsScroll ? "region" : undefined}
         aria-label={needsScroll ? `${chart.title}（可横向滚动查看）` : undefined}
       >
-        {needsScroll ? (
+        {needsScroll && !minimal ? (
           <p className="chart-scroll-hint">图表较宽，可横向滚动或用 Tab 聚焦后滚动查看完整热力表。</p>
         ) : null}
         <svg
@@ -1205,11 +1286,14 @@ export function HeatmapChart({
           links={retestLinksFor("heatmap")}
           onSelectRun={onSelectRun}
           testId="heatmap-selection"
+          minimal={minimal}
         />
       ) : null}
+      {minimal ? null : (
       <p className="note">
         热力图按实现拆分展示（同一 shape × dtype 不混算不同实现）；失败单元格显式标注 failed 与原因并保留在数据表中；配色使用主题 token 与 AA 对比文字，不只靠颜色传递状态。
       </p>
+      )}
     </ChartCard>
   );
 }
@@ -1220,7 +1304,9 @@ export function LineageChart({
   manifests,
   diagnosedRunIds,
   highlightRunId,
+  minimal = false,
 }: {
+  minimal?: boolean;
   chart: ChartSpec<LineageData>;
   onSelectRun?: (runId: string) => void;
   manifests?: Map<string, ImplementationManifest>;
@@ -1287,6 +1373,7 @@ export function LineageChart({
       chart={chart}
       svgRef={svgRef}
       exportName={`lineage-${chart.chart_id.slice(0, 8)}`}
+      minimal={minimal}
       onSelectRun={onSelectRun}
       dataTable={
         <ChartTable
@@ -1544,9 +1631,11 @@ export function LineageChart({
           })}
         </div>
       ) : null}
+      {minimal ? null : (
       <p className="note">
         按实现聚合展示：节点为 实现 → 运行数 → 视图数，明细默认折叠（时间 / dtype / shape / 状态 / hash 链与诊断入口）；从运行记录「查看血缘」或本卡片选中记录可定位并高亮对应条目；仅已有诊断的运行显示「诊断」，其余标注「无诊断」。完整 hash 可复制，原始字段与数据表可展开；view 由来源记录派生，原始记录不可改写。
       </p>
+      )}
     </ChartCard>
   );
 }
@@ -1555,7 +1644,9 @@ export function StabilityChart({
   chart,
   onSelectRun,
   manifests,
+  minimal = false,
 }: {
+  minimal?: boolean;
   chart: ChartSpec<StabilityData>;
   onSelectRun?: (runId: string) => void;
   manifests?: Map<string, ImplementationManifest>;
@@ -1619,6 +1710,7 @@ export function StabilityChart({
       chart={chart}
       svgRef={svgRef}
       exportName={`stability-${chart.chart_id.slice(0, 8)}`}
+      minimal={minimal}
       onSelectRun={onSelectRun}
       dataTable={
         <ChartTable
@@ -1830,6 +1922,7 @@ export function StabilityChart({
           links={retestLinksFor("stability")}
           onSelectRun={onSelectRun}
           testId="stability-selection"
+          minimal={minimal}
         />
       ) : null}
       <dl className="metrics">
@@ -1860,7 +1953,7 @@ export function StabilityChart({
         <p className="chart-state" data-testid="stability-state">
           覆盖达标（{stability.session_count} 会话 / {stability.date_count} 日期），但当前 dtype 没有跨会话重复出现的同一实现，排序指标不可计算（显示 — / null）；不补造数据。
         </p>
-      ) : (
+      ) : minimal ? null : (
         <p className="note">
           排序与相关性来自多会话；失败实现不进入延迟排名，但保留在失败记录中。横轴为 MM-DD HH:mm 会话时间，纵轴为中位延迟 ms；离散度移至选中详情/对比图。
         </p>
@@ -1872,7 +1965,9 @@ export function StabilityChart({
 export function RooflineChart({
   chart,
   onSelectRun,
+  minimal = false,
 }: {
+  minimal?: boolean;
   chart: ChartSpec<RooflineData>;
   onSelectRun?: (runId: string) => void;
 }) {
@@ -1884,6 +1979,7 @@ export function RooflineChart({
       chart={chart}
       svgRef={svgRef}
       exportName={`roofline-${chart.chart_id.slice(0, 8)}`}
+      minimal={minimal}
       onSelectRun={onSelectRun}
     >
       <div className="chart-svg-wrap" ref={wrapRef}>
@@ -1911,12 +2007,14 @@ export function RooflineChart({
           </text>
         </svg>
       </div>
+      {minimal ? null : (
       <p className="note" data-testid="roofline-note">
         未获得峰值带宽或 bytes/flops 时只显示 not_available + reason，不编造 SOL。
         缺失条件：① 带来源的 EnvironmentFingerprint.peak_bandwidth（峰值带宽 / 峰值算力）；
         ② 按组件版本化的 bytes 与 FLOPs 公式并纳入 config_hash；③ RunRecord 记录对应字段。
         真实实现留待 L18 数据契约，不在本阶段伪造占位数值。
       </p>
+      )}
     </ChartCard>
   );
 }
@@ -1927,12 +2025,14 @@ export function ChartRenderer({
   manifests,
   diagnosedRunIds,
   highlightLineageRunId,
+  minimal = false,
 }: {
   chart: ChartSpec<unknown>;
   onSelectRun?: (runId: string) => void;
   manifests?: Map<string, ImplementationManifest>;
   diagnosedRunIds?: ReadonlySet<string>;
   highlightLineageRunId?: string | null;
+  minimal?: boolean;
 }) {
   switch (chart.chart_type) {
     case "pareto":
@@ -1941,6 +2041,7 @@ export function ChartRenderer({
           chart={chart as ChartSpec<ParetoData>}
           onSelectRun={onSelectRun}
           manifests={manifests}
+          minimal={minimal}
         />
       );
     case "comparison":
@@ -1949,6 +2050,7 @@ export function ChartRenderer({
           chart={chart as ChartSpec<ComparisonData>}
           onSelectRun={onSelectRun}
           manifests={manifests}
+          minimal={minimal}
         />
       );
     case "heatmap":
@@ -1957,6 +2059,7 @@ export function ChartRenderer({
           chart={chart as ChartSpec<HeatmapData>}
           onSelectRun={onSelectRun}
           manifests={manifests}
+          minimal={minimal}
         />
       );
     case "lineage":
@@ -1967,6 +2070,7 @@ export function ChartRenderer({
           manifests={manifests}
           diagnosedRunIds={diagnosedRunIds}
           highlightRunId={highlightLineageRunId}
+          minimal={minimal}
         />
       );
     case "stability":
@@ -1975,10 +2079,17 @@ export function ChartRenderer({
           chart={chart as ChartSpec<StabilityData>}
           onSelectRun={onSelectRun}
           manifests={manifests}
+          minimal={minimal}
         />
       );
     case "roofline":
-      return <RooflineChart chart={chart as ChartSpec<RooflineData>} onSelectRun={onSelectRun} />;
+      return (
+        <RooflineChart
+          chart={chart as ChartSpec<RooflineData>}
+          onSelectRun={onSelectRun}
+          minimal={minimal}
+        />
+      );
     default:
       return null;
   }

@@ -14,6 +14,13 @@ from .components import COMPONENTS
 from .diagnosis import DiagnosticStore
 from .records import RecordStore
 from .retrieval import BuildStore, CandidateStore, GateDecisionStore
+from .sources import (
+    SourceNotFound,
+    SourcePathError,
+    list_sources as list_manifest_sources,
+    read_source_file,
+    resolve_source,
+)
 from .views import derive_latency_metric, validate_view_metric
 
 
@@ -454,5 +461,53 @@ def create_app(data_dir: Path | str) -> FastAPI:
                 break
             return item
         raise HTTPException(status_code=404, detail="manifest not found")
+
+    def visible_manifest_item(impl_id: str, include_private: bool) -> dict[str, Any]:
+        for item in manifests():
+            if item["impl_id"] != impl_id:
+                continue
+            if not include_private and item["manifest"].get("visibility") in {
+                "private",
+                "closed",
+            }:
+                break
+            return item
+        raise HTTPException(status_code=404, detail="source not found")
+
+    @app.get("/sources")
+    def list_sources(
+        include_private: bool = Query(False),
+        component: str | None = Query(None),
+    ) -> dict[str, Any]:
+        if component is not None and component not in COMPONENTS:
+            raise HTTPException(status_code=404, detail="component not found")
+        items = list_manifest_sources(
+            root,
+            manifests(),
+            component=component,
+            include_private=include_private,
+        )
+        return {"component": component, "count": len(items), "sources": items}
+
+    @app.get("/sources/{impl_id}")
+    def get_source(
+        impl_id: str, include_private: bool = Query(False)
+    ) -> dict[str, Any]:
+        item = visible_manifest_item(impl_id, include_private)
+        return resolve_source(root, item).entry()
+
+    @app.get("/sources/{impl_id}/file")
+    def get_source_file(
+        impl_id: str,
+        path: str = Query(...),
+        include_private: bool = Query(False),
+    ) -> dict[str, Any]:
+        item = visible_manifest_item(impl_id, include_private)
+        try:
+            return read_source_file(root, item, path)
+        except SourcePathError:
+            raise HTTPException(status_code=400, detail="invalid source path") from None
+        except SourceNotFound:
+            raise HTTPException(status_code=404, detail="source file not found") from None
 
     return app
