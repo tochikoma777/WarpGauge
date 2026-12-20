@@ -1,7 +1,7 @@
 # 贡献指南
 
 > **文件名**：CONTRIBUTING.md（固定，不带版本号）
-> **当前版本**：v0.21 · **对应 tag**：`v0.12.0` · **生成日期**：2026-12-19
+> **当前版本**：v0.22 · **对应 tag**：`v0.13.0` · **生成日期**：2026-12-20
 > **维护方**：Agent · **上游文档**：执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：人怎么参与、提交规范是什么
@@ -43,6 +43,7 @@ WG_BROWSER_LIBS=/path/to/chromium-libs npm --prefix web run test:e2e
 
 # 单个测试文件
 .venv/bin/python -m pytest tests/test_docs.py -q
+.venv/bin/python -m pytest tests/test_sources.py -q
 
 # 单个测试用例
 .venv/bin/python -m pytest tests/test_docs.py::test_bootstrap_docs_complete -q
@@ -79,6 +80,10 @@ WARP_GAUGE_CUDA_HOME=/path/to/cuda-12.8-prefix .venv/bin/warp-gauge build --cand
 python examples/local_cuda/prepare_flash_attention_forward.py <flash_attn-2.8.3.post2.tar.gz> tmp/stage9-runs/flash-forward-src
 .venv/bin/warp-gauge candidate submit --file examples/local_cuda/flash_attention_forward_candidate.json --data tmp/runs
 .venv/bin/warp-gauge run --recipe recipes/attention_bf16_smoke.json --data tmp/runs --build-artifact <id>
+
+# 只读源码 API（前端默认简洁版；?mode=detailed 回详细版）
+curl 'http://127.0.0.1:8000/sources?component=attention&include_private=true'
+curl 'http://127.0.0.1:8000/sources/<impl_id>/file?path=<relative_path>&include_private=true'
 
 # 前端（Node 20）
 npm --prefix web ci

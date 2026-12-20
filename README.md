@@ -10,8 +10,8 @@
   <img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="license"/>
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="python"/>
   <img src="https://img.shields.io/badge/node-20%20LTS-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" alt="node"/>
-  <img src="https://img.shields.io/badge/tests-pytest%20194%20%C2%B7%20vitest%2047-brightgreen?style=flat-square" alt="tests"/>
-  <img src="https://img.shields.io/badge/coverage-pytest%2072%25%20%C2%B7%20vitest%2089.94%25-yellowgreen?style=flat-square" alt="coverage"/>
+  <img src="https://img.shields.io/badge/tests-pytest%20198%20%C2%B7%20vitest%2055-brightgreen?style=flat-square" alt="tests"/>
+  <img src="https://img.shields.io/badge/coverage-pytest%2073%25%20%C2%B7%20vitest%2090.42%25-yellowgreen?style=flat-square" alt="coverage"/>
   <img src="https://img.shields.io/github/actions/workflow/status/tochikoma777/WarpGauge/pr-smoke.yml?style=flat-square&label=CI" alt="CI"/>
 </p>
 
@@ -40,6 +40,7 @@ WarpGauge 把「正确性门禁 → 固定协议计时 → 不可变记录 → �
 - **人工闸门与私有隔离**：候选需人工 `approved` 才能构建；私有实现默认 `private`，不进公开导出与报告。
 - **美且可信的可视化**：图表自带问句、环境参数/测量水印与失败点；Pareto 编号点与横轴缩放、显式 dtype 切换、热力图按实现拆分与 shape 定义、稳定性/血缘可定位高亮、可访问实现元数据详情、交互下钻、SVG 空图导出阻止与公开 HTML 报告导出。
 - **多实现接入**：PyTorch / Triton / cuBLAS / CUTLASS CuTe DSL / 本地 CUDA C++ 源码与预编译 `.so`。
+- **双模式与只读源码**：默认简洁版（左侧全部已注册源码只读查看，仅本地 CUDA 可在浏览器本地编辑草稿、不写回源码；右侧单图表与 dtype 切换），头部可切详细版；只读 `/sources` 端点覆盖内置 adapter / 本地 CUDA / 外部构建快照并执行路径与可见性校验。
 
 ## 界面预览
 
@@ -48,6 +49,14 @@ WarpGauge 把「正确性门禁 → 固定协议计时 → 不可变记录 → �
 </p>
 
 <p align="center"><sub>真实证据渲染的本地界面 · 深浅色 / 移动端 / 空态与失败态基线见 <code>web/e2e/baselines/</code></sub></p>
+
+<p align="center">
+  <img src="web/e2e/baselines/simple-desktop-light.png" alt="WarpGauge 简洁版默认界面（左只读源码 / 右单图表仪表盘）" width="100%"/>
+</p>
+
+<p align="center"><sub>简洁版（默认）· 详细版见上方；更多深浅色/移动端基线见 <code>web/e2e/baselines/</code></sub></p>
+
+> 默认进入简洁版；详细版保留原有完整页面与导出。可用 `http://127.0.0.1:5173/?mode=detailed` 直接打开详细版。
 
 ## 快速开始
 
