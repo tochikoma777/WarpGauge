@@ -1,10 +1,29 @@
 # 变更记录
 
 > **文件名**：CHANGELOG.md（固定，不带版本号）
-> **当前版本**：v0.27 · **对应 tag**：`v0.13.0` · **生成日期**：2026-12-20
+> **当前版本**：v0.28 · **对应 tag**：`v0.14.0` · **生成日期**：2026-12-20
 > **维护方**：Agent · **上游文档**：设计方案 · 执行手册
 > **标注约定**：已定 · 待实测 · 已否决 · `—` 空态
 > **本文档唯一回答的问题**：每个 tag 交付了什么
+
+## [0.14.0] - 2026-12-20（阶段 16 源码实验闭环，已收尾）
+
+阶段 16 源码实验闭环 W1–W6 已收尾；代码提交 `746349f`（feat）、测试提交 `a140af0`（test），tag `v0.14.0` 指向 `a140af0`，收尾文档提交在 tag 之后；`L20` 保持未关闭（需负责人确认）；下一阶段任务卡未创建（待负责人确定方向）；L16 / L12–L19、规则指引内容校验与跨真实日期补数继续遗留。
+
+### Added
+
+- **W1 不可变修订 Revision**：新增 `src/warp_gauge/revisions.py`（`source_revision@1`）：内容寻址 `revision_id`/`content_hash`/`source_tree_hash`、完整基线快照 + 编辑文件、diff/父修订/父基线、可见性（默认 private，禁止放宽私有基线）、不可变目录 `revisions/<id>/source/` + append-only `revisions.jsonl`；同内容重复保存幂等、不同内容不覆盖；路径/可编辑后缀/二进制/大小校验；`GET/POST /revisions`、`GET /revisions/{id}`、`GET /revisions/{id}/diff`、CLI `revision save/list`。
+- **W2 非正式调试预览沙盒**：新增 `src/warp_gauge/previews.py`（`source_preview@1`）：临时沙盒复制修订快照，清理环境子进程 + 硬超时运行受控本地 CUDA 构建/门禁/固定协议冒烟（首批 `activation`/`gemm`/`attention`，其他 `not_available + reason`）；结果强制 `formal=false`/`non_formal=true`/`not_recorded=true`/`writes_formal_records=false`，只追加 `previews.jsonl`；成功/失败/超时/不可用保留真实原因与脱敏日志；临时目录清理，不写正式 `records.jsonl`/`runs/`/`charts`/导出；`GET /previews`、`POST /revisions/{id}/preview`、CLI `revision preview`。
+- **W3 正式评测链路**：新增 `src/warp_gauge/evaluations.py` 事件流（`source_evaluation@1`，`pending → running → succeeded/failed`，append-only `evaluation_events.jsonl`）：仅对已保存 Revision + 调用方显式 `approved_by` 触发（缺省/空白拒绝，不自动批准候选），记录 `decided_by=approved_by` 的人工 `approved` GateDecision → 既有 `build_candidate` 受控构建 → 既有 `cli run --build-artifact` 强制正确性门禁 + 固定协议计时 → append-only `RunRecord`（`extensions.revision_id`，血缘回指 Revision）；构建/门禁/异常失败保留历史与原因；同一 Revision 重跑追加新 evaluation 与新记录；`GET/POST /evaluations`、CLI `revision evaluate/evaluations`。
+- **W4 人工标注与 UI（简洁版视觉优化）**：`human_label@1` 追加 `labels.jsonl`（正优化/负优化/无优化/放弃/待定，必填标注人/理由，仅成功正式评测可标注，最新派生 + 历史保留，未标注显示「待标注」）；`GET/POST /evaluations/{id}/labels`、`POST /revisions/{id}/evaluations`、CLI `revision label`；前端新增 `RevisionExperiment.tsx`（默认收起的「实验工具」状态栏 + 展开后「修订/预览/评测/标注」分页抽屉，含草稿角标、保存确认、修订列表/diff、非正式预览、人工确认人正式评测、人工标注）与详细版只读 `RevisionsPanel.tsx`；源码编辑器行数收至 12 行、抽屉高度受限并内部滚动，简洁版左右栏重心保持平衡；Vite 代理 `/revisions` `/previews` `/evaluations`；可见性沿用 `include_private`。
+- **W5 测试与真实证据**：新增 `tests/test_revisions.py`、`tests/test_previews.py`、`tests/test_evaluations.py` 与 `web/src/revisionExperiment.test.tsx`；Playwright E2E 新增阶段 16 流程（E2E 工作副本默认从 `WG_E2E_DATA` 复制到 `WG_E2E_WORK_DATA`，不写历史证据；`WG_E2E_EXPECT_REAL_BUILD=1` 断言真实构建/预览/评测成功）；新增基线 `stage16-simple-experiment.png`（基线 21 张），证据 `tmp/stage16-evidence/`（含真实 CLI/沙盒/正式评测记录与 `browser/`）。最终实测：pytest 214 passed（覆盖率 73%，6014 statements / 1598 missed）；vitest 58 passed（9 文件，90.62% statements / 70.78% branches / 78.31% functions）；build 通过；E2E 21 截图 + 4 下载通过（真实构建）；`CI=1 python tests/check_docs.py` 与 `tests/test_docs.py` 通过。
+- **W6 文档**：刷新状态、设计方案（§6/§7 阶段 16 补充）、数据源手册 §3.14、UI 指南 §3.8、通俗介绍、README、CONTRIBUTING、CODEBUDDY、功能总览、开发日志、成本预算、文档维护日志、验收报告索引与八段验收报告 `docs/记录/验收报告/阶段16-—-2026-12-20.md`；`L20` 保持未关闭；L16/L12–L19、规则指引内容校验与跨日期补数继续遗留；已打 tag `v0.14.0`、未开始阶段 17、未创建下一阶段任务卡。
+
+### Fixed
+
+- 简洁版实验工具默认收起、展开后分页展示，修复阶段 16 初版把所有分区平铺导致左栏过高、左右重心失衡的问题；随后按负责人建议将简洁版从左右分栏改为全宽单工作区（顶部「性能图表 / 源码实验」切换，一次只显示一个面板），移动端与桌面行为一致；同步更新视觉基线与 E2E 交互。
+- 修正实验抽屉内表单行/按钮/标签对齐（shape/dtype/按钮与确认人/评测按钮、标注表单统一网格布局，修订列表四列对齐）；点击展开或切换分页时自动滚到抽屉可见区域；预览/正式评测提交后立即显示进度条、步骤说明与已等待秒数并隐藏旧结果，避免长时间真实编译被误认为无响应；预览超时上限由 60s 提升到 180s。
+- 预览沙盒 GateDecision 使用 `reason=null`（符合 approved/pending 契约）；E2E 阶段 16 流程暴露缺失的 Vite 代理并补全 `/revisions` `/previews` `/evaluations`；修复 `revisions._content_hash` 的 gzip mtime 非确定性（固定 `mtime=0`），保证 `revision_id` 跨进程/跨运行内容寻址稳定；阶段 16 详细版面板改用 DOM 断言替代含动态评测数值的像素基线。
 
 ## [0.13.0] - 2026-12-20
 

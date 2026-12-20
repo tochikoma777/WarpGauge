@@ -10,8 +10,8 @@
   <img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="license"/>
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="python"/>
   <img src="https://img.shields.io/badge/node-20%20LTS-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" alt="node"/>
-  <img src="https://img.shields.io/badge/tests-pytest%20198%20%C2%B7%20vitest%2055-brightgreen?style=flat-square" alt="tests"/>
-  <img src="https://img.shields.io/badge/coverage-pytest%2073%25%20%C2%B7%20vitest%2090.42%25-yellowgreen?style=flat-square" alt="coverage"/>
+  <img src="https://img.shields.io/badge/tests-pytest%20214%20%C2%B7%20vitest%2058-brightgreen?style=flat-square" alt="tests"/>
+  <img src="https://img.shields.io/badge/coverage-pytest%2073%25%20%C2%B7%20vitest%2090.62%25-yellowgreen?style=flat-square" alt="coverage"/>
   <img src="https://img.shields.io/github/actions/workflow/status/tochikoma777/WarpGauge/pr-smoke.yml?style=flat-square&label=CI" alt="CI"/>
 </p>
 
@@ -40,7 +40,8 @@ WarpGauge 把「正确性门禁 → 固定协议计时 → 不可变记录 → �
 - **人工闸门与私有隔离**：候选需人工 `approved` 才能构建；私有实现默认 `private`，不进公开导出与报告。
 - **美且可信的可视化**：图表自带问句、环境参数/测量水印与失败点；Pareto 编号点与横轴缩放、显式 dtype 切换、热力图按实现拆分与 shape 定义、稳定性/血缘可定位高亮、可访问实现元数据详情、交互下钻、SVG 空图导出阻止与公开 HTML 报告导出。
 - **多实现接入**：PyTorch / Triton / cuBLAS / CUTLASS CuTe DSL / 本地 CUDA C++ 源码与预编译 `.so`。
-- **双模式与只读源码**：默认简洁版（左侧全部已注册源码只读查看，仅本地 CUDA 可在浏览器本地编辑草稿、不写回源码；右侧单图表与 dtype 切换），头部可切详细版；只读 `/sources` 端点覆盖内置 adapter / 本地 CUDA / 外部构建快照并执行路径与可见性校验。
+- **双模式与只读源码**：默认简洁版采用全宽单工作区（顶部切换「性能图表 / 源码实验」），一次只显示一个面板，避免左右重心失衡；源码实验视图可只读查看已注册源码，仅本地 CUDA 可在浏览器编辑草稿、不写回源码；性能图表视图提供单图表与 dtype 切换；头部可切详细版。只读 `/sources` 端点覆盖内置 adapter / 本地 CUDA / 外部构建快照并执行路径与可见性校验。
+- **源码实验闭环**：浏览器草稿需人工确认后才保存为不可变、内容寻址的 Revision（幂等、不覆盖、记录 diff 与父基线）；调试预览在独立临时沙盒运行、明确标注非正式且不写正式 `RunRecord`/图表/导出；正式评测需填写人工确认人，复用受控构建、正确性门禁与固定协议计时并 append-only 写入 `RunRecord`（血缘回指 Revision）；人工标注（正优化/负优化/无优化/放弃/待定）追加保存，未标注显示「待标注」。简洁版默认只显示一条收起的「实验工具」状态栏，展开后按「修订/预览/评测/标注」分页，保持界面简洁与左右栏平衡。
 
 ## 界面预览
 
@@ -81,11 +82,24 @@ npm --prefix web ci
 .venv/bin/warp-gauge probe
 .venv/bin/warp-gauge run --recipe recipes/attention_smoke.json --data tmp/runs
 
-# 2. 启动只读 API
+# 2. 启动 API（GET 只读查询 + 源码实验显式 POST：修订/预览/正式评测/标注）
 .venv/bin/warp-gauge serve --data tmp/runs --host 127.0.0.1 --port 8000
 
 # 3. 另开终端启动前端，打开 http://127.0.0.1:5173
 npm --prefix web run dev -- --host 127.0.0.1
+```
+
+源码实验闭环（本地 CUDA 源码；预览始终非正式，正式评测需人工确认人）：
+
+```bash
+# 保存不可变修订（幂等、内容寻址；不修改仓库源码）
+.venv/bin/warp-gauge revision save --impl-id <impl_id> --path silu.cu --file <edited.cu> --created-by <name> --data tmp/runs
+# 非正式调试预览（独立临时沙盒；不写正式 RunRecord/图表）
+WARP_GAUGE_CUDA_HOME=$PWD/tmp/stage8-runs/l1/cuda128-conda .venv/bin/warp-gauge revision preview --revision-id <revision_id> --recipe recipes/activation_smoke.json --data tmp/runs
+# 正式评测（人工填写确认人，不自动批准候选，强制门禁 + 固定协议计时）
+WARP_GAUGE_CUDA_HOME=$PWD/tmp/stage8-runs/l1/cuda128-conda .venv/bin/warp-gauge revision evaluate --revision-id <revision_id> --recipe recipes/activation_smoke.json --approved-by <name> --data tmp/runs
+# 人工标注（追加保存，最新标注生效并保留历史）
+.venv/bin/warp-gauge revision label --evaluation-id <evaluation_id> --label positive_optimization --labeler <name> --reason "<理由>" --data tmp/runs
 ```
 
 示例输出（节选，单会话协议冒烟）：
@@ -180,7 +194,7 @@ npm --prefix web run test:e2e          # Playwright 浏览器级 E2E（需先准
 <br/>
 
 ```text
-src/warp_gauge/        契约 / 门禁 / 测量 / append-only 记录 / 视图 / 图表 / 诊断 / 检索 / 构建 / API / CLI
+src/warp_gauge/        契约 / 门禁 / 测量 / append-only 记录 / 视图 / 图表 / 诊断 / 检索 / 构建 / 修订与预览评测 / API / CLI
   adapters/            Triton / cuBLAS / 本地 CUDA 适配器
 web/                   React + Vite + TypeScript 可视化与 Playwright E2E
 recipes/               可复现实验配方
@@ -196,6 +210,7 @@ docs/                  需求 / 决策 / 设计 / 状态 / 数据源 / 验收报
 - timing / timeline / profiling 三类运行分列，剖析数字不进入验收对比表。
 - private / closed 默认不进公开列表、公开导出与公开报告；失败 / 中断 / 拒绝记录保留原因。
 - 作者声称值只作候选卡元数据并强制标 `unreproduced`；候选必须经人工 `approved` 才能构建。
+- 源码修订不可变且内容寻址；调试预览明确非正式且不写正式记录；正式评测需人工确认人并强制走门禁与计时；人工标注追加保存、未标注显示「待标注」。
 
 完整契约与模块说明见 [`docs/设计方案.md`](docs/设计方案.md)。
 
@@ -246,9 +261,10 @@ docs/                  需求 / 决策 / 设计 / 状态 / 数据源 / 验收报
 
 <br/>
 
-`GET /health` · `/environment` · `/runs` · `/runs/{run_id}` · `/views` · `/charts` · `/charts/{chart_id}` · `/diagnosis` · `/diagnosis/{diag_id}` · `/coverage` · `/candidates` · `/candidates/{candidate_id}` · `/builds` · `/builds/{build_artifact_id}` · `/builds/{build_artifact_id}/log` · `/manifests` · `/manifests/{impl_id}`
+`GET /health` · `/environment` · `/runs` · `/runs/{run_id}` · `/views` · `/charts` · `/charts/{chart_id}` · `/diagnosis` · `/diagnosis/{diag_id}` · `/coverage` · `/candidates` · `/candidates/{candidate_id}` · `/builds` · `/builds/{build_artifact_id}` · `/builds/{build_artifact_id}/log` · `/manifests` · `/manifests/{impl_id}` · `/sources` · `/revisions` · `/previews` · `/evaluations` · `/evaluations/{id}/labels`
 
-- 全部只读 `GET`；私有实现默认按可见性过滤，显式 `include_private=true` 才可见。
+- 查询端点均为只读 `GET`；源码实验闭环提供显式 `POST /revisions`、`/revisions/{id}/preview`、`/revisions/{id}/evaluations`、`/evaluations/{id}/labels`（均沿用可见性过滤，preview 始终非正式）。
+- 私有实现默认按可见性过滤，显式 `include_private=true` 才可见；修订/预览/评测/标注不写回仓库源码。
 - `/builds/{id}/log` 最多返回前 200,000 字符，不暴露源码或二进制。
 - 公开 SVG 与公开 HTML 报告始终过滤 private / closed 内容。
 
@@ -272,7 +288,10 @@ fp16 在 `mha_base / large_magnitude` 门禁失败（`max_abs_diff=0.0078125`）
 Python 3.11；前端使用 Node.js 20 LTS（当前实测环境也为 Node 18.19.1）；RTX 5060 / sm_120 使用 PyTorch cu128 wheel；本地 CUDA 源码构建需要隔离 CUDA ≥ 12.8（`WARP_GAUGE_CUDA_HOME`），系统 `nvcc 12.4` 不支持 sm_120。
 
 **数据存在哪里？如何更新视觉回归基线？**
-运行数据默认写入 `--data` 指定目录（如 `tmp/runs`），`tmp/` 被 git 忽略；截图基线在 `web/e2e/baselines/`。人工核对截图后，可用 `WG_UPDATE_BASELINES=1 npm --prefix web run test:e2e` 更新基线；`WG_E2E_DATA` / `WG_E2E_PUBLIC_DATA` / `WG_E2E_DIAG_DATA` 可指定主流程 / 公开报告流 / 诊断流的真实数据目录，`WG_E2E_EVIDENCE` 指定新证据目录（不覆盖历史证据），`WG_BROWSER_LIBS` 可注入 Chromium 运行库目录；视觉回归按像素容差比较（可用 `WG_VISUAL_TOLERANCE` 覆盖，默认 0.003）。全为 private/closed 的图表点击公开导出会阻止并提示，不导出只剩坐标轴的空图。
+运行数据默认写入 `--data` 指定目录（如 `tmp/runs`），`tmp/` 被 git 忽略；截图基线在 `web/e2e/baselines/`（21 张：16 详细 + 4 简洁 + 1 阶段 16）。人工核对截图后，可用 `WG_UPDATE_BASELINES=1 npm --prefix web run test:e2e` 更新基线；`WG_E2E_DATA` / `WG_E2E_PUBLIC_DATA` / `WG_E2E_DIAG_DATA` 可指定主流程 / 公开报告流 / 诊断流的真实数据目录，`WG_E2E_WORK_DATA` 指定主流程/简洁版的可写工作数据副本（默认从 `WG_E2E_DATA` 复制，不写历史证据），`WG_E2E_EXPECT_REAL_BUILD=1` 断言阶段 16 真实构建/预览/评测成功，`WG_E2E_EVIDENCE` 指定新证据目录（不覆盖历史证据），`WG_BROWSER_LIBS` 可注入 Chromium 运行库目录；视觉回归按像素容差比较（可用 `WG_VISUAL_TOLERANCE` 覆盖，默认 0.003）。全为 private/closed 的图表点击公开导出会阻止并提示，不导出只剩坐标轴的空图。
+
+**源码草稿、修订、预览、正式评测与标注有什么区别？**
+浏览器草稿只存在 `localStorage`，未写回源码；点击「保存为修订」并确认后才生成不可变、内容寻址、幂等的 Revision（不覆盖旧修订）。调试预览在独立临时沙盒/子进程执行，显式标注 `formal=false` / `non_formal=true` / `not_recorded=true`，不写入正式 `RunRecord`、图表或导出；不可用/失败/超时保留真实原因。正式评测必须填写人工确认人（不自动批准候选、不跳过门禁），复用受控构建、正确性门禁与固定协议计时，append-only 写入 `RunRecord` 且血缘回指 Revision；同一修订重跑追加新记录。人工标注仅对成功的正式评测追加记录，未标注显示「待标注」。
 
 </details>
 
@@ -293,7 +312,7 @@ Python 3.11；前端使用 Node.js 20 LTS（当前实测环境也为 Node 18.19.
 
 **后续路线**
 
-`L20` UI 进一步优化（阶段 15 双模式与简洁版 → 阶段 16 源码实验闭环）→ `L16` 容器 / 锁版 / 归档 / 双语 → `L13` 自动发现源 → `L14` 多版本 A/B → `L15` 高级剖析 → `L18` Roofline → `L19` 自定义算子 / HIP → `L12` 完整 FlashAttention。当前状态与完整遗留清单见 [`docs/状态.md`](docs/状态.md) §8。
+阶段 16 源码实验闭环已收尾（tag `v0.14.0`），下一阶段任务卡未创建（待负责人确定方向）；后续路线参考：`L16` 容器 / 锁版 / 归档 / 双语 → `L13` 自动发现源 → `L14` 多版本 A/B → `L15` 高级剖析 → `L18` Roofline → `L19` 自定义算子 / HIP → `L12` 完整 FlashAttention。当前状态与完整遗留清单见 [`docs/状态.md`](docs/状态.md) §8。
 
 </details>
 
